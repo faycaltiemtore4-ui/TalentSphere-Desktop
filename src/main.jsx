@@ -5,6 +5,9 @@ import App from './App';
 
 if (typeof window !== 'undefined' && window.talentsphereDesktop?.isDesktop) {
   document.documentElement.setAttribute('data-desktop', 'true');
+  window.addEventListener('online', () => {
+    window.talentsphereDesktop?.checkUpdates?.();
+  });
 }
 
 createRoot(document.getElementById('root')).render(

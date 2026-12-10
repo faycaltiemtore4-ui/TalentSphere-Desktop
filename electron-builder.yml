@@ -29,15 +29,18 @@ win:
     - target: portable
       arch:
         - x64
-  artifactName: "${productName}-Setup-${version}-${arch}.${ext}"
 
 nsis:
+  artifactName: "${productName}-Setup-${version}-${arch}.${ext}"
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: TalentSphere
+
+portable:
+  artifactName: "${productName}-Portable-${version}-${arch}.${ext}"
 
 mac:
   icon: assets/icon.png
@@ -54,6 +57,7 @@ mac:
 linux:
   icon: assets/icon.png
   category: Office
+  maintainer: TalentSphere <faytiemtore20@gmail.com>
   target:
     - target: AppImage
       arch:

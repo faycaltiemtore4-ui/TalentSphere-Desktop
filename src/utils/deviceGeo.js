@@ -33,23 +33,57 @@ export function haversineDistanceMeters(lat1, lon1, lat2, lon2) {
   return Math.round(R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x)));
 }
 
-export function getBrowserPosition() {
-  return new Promise((resolve, reject) => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      reject(new Error('Géolocalisation non disponible sur ce navigateur'));
-      return;
+export async function getBrowserPosition() {
+  const nativeGeo =
+    typeof window !== 'undefined' ? window.talentsphereDesktop?.getNativePosition : null;
+  const isWinDesktop =
+    typeof window !== 'undefined' && window.talentsphereDesktop?.platform === 'win32';
+
+  if (nativeGeo && isWinDesktop) {
+    const res = await nativeGeo();
+    if (res?.ok && Number.isFinite(res.latitude) && Number.isFinite(res.longitude)) {
+      return {
+        latitude: res.latitude,
+        longitude: res.longitude,
+        accuracy: res.accuracy ?? 50,
+      };
     }
-    navigator.geolocation.getCurrentPosition(
-      (pos) =>
-        resolve({
-          latitude: Number(pos.coords.latitude.toFixed(6)),
-          longitude: Number(pos.coords.longitude.toFixed(6)),
-          accuracy: Math.round(pos.coords.accuracy || 0),
-        }),
-      (err) => reject(new Error(err.message || 'Impossible de récupérer la position GPS')),
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
-    );
-  });
+    throw new Error(res?.error || 'Impossible de récupérer la position GPS');
+  }
+
+  try {
+    return await new Promise((resolve, reject) => {
+      if (typeof navigator === 'undefined' || !navigator.geolocation) {
+        reject(new Error('Géolocalisation non disponible sur ce navigateur'));
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) =>
+          resolve({
+            latitude: Number(pos.coords.latitude.toFixed(6)),
+            longitude: Number(pos.coords.longitude.toFixed(6)),
+            accuracy: Math.round(pos.coords.accuracy || 0),
+          }),
+        (err) => reject(new Error(err.message || 'Impossible de récupérer la position GPS')),
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+      );
+    });
+  } catch (err) {
+    if (nativeGeo) {
+      const res = await nativeGeo();
+      if (res?.ok && Number.isFinite(res.latitude) && Number.isFinite(res.longitude)) {
+        return {
+          latitude: res.latitude,
+          longitude: res.longitude,
+          accuracy: res.accuracy ?? 50,
+        };
+      }
+      if (res?.error) {
+        throw new Error(res.error);
+      }
+    }
+    throw err;
+  }
 }
 
 export function buildSiteQrPayload(site) {

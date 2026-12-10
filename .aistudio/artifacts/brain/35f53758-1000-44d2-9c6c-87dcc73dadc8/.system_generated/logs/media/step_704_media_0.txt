@@ -1,0 +1,600 @@
+
+C:\Users\TIEMTORE\Desktop\TalentSphere-Desktop>git init
+Initialized empty Git repository in C:/Users/TIEMTORE/Desktop/TalentSphere-Desktop/.git/
+
+C:\Users\TIEMTORE\Desktop\TalentSphere-Desktop>git branch -M main
+
+C:\Users\TIEMTORE\Desktop\TalentSphere-Desktop>git add .
+warning: in the working copy of '.aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_10.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_13.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_14.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_2.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_20.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_3.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_4.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_5.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_6.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_7.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_8.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_9.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_535_media_0.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_535_media_3.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_535_media_4.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_535_media_5.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_535_media_6.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_535_media_7.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_594_media_0.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_14.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_15.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_26.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_5.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_6.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/f91b5619-d42b-49ef-9f0f-9a484d7a6c94/implementation_plan.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.aistudio/artifacts/brain/f91b5619-d42b-49ef-9f0f-9a484d7a6c94/implementation_plan.md.metadata.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.env.example', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.github/workflows/desktop-build.yml', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'LICENSE', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'README.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'bun.lock', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'electron-builder.yml', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'electron/dev.mjs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'electron/main.cjs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'electron/preload.cjs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'eslint.config.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/AGENTS.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/App.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/LISEZ-MOI.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/README-EXPO.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/app.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/eas.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/eslint.config.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/index.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/package.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/bootstrap/AppProviders.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/bootstrap/RootNavigator.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/components/Can.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/components/ErrorBoundary.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/components/LiveActivityMonitor.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/components/ModuleScopeBar.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/components/NotificationBannerHost.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/components/QrCameraScannerModal.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/components/RoleWelcomeGuide.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/components/feedback/ComingSoon.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/components/feedback/States.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/components/ui/Badge.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/components/ui/Button.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/components/ui/CalendarPickerModal.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/components/ui/Card.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/components/ui/SearchableEnterpriseSelect.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/config/access.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/config/env.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/config/permissions.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/config/roles.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/context/AuthContext.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/context/NotificationContext.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/context/ScopeContext.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/context/ThemeContext.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/admin/screens/EquipementsScreen.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/auth/api.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/auth/screens/LoginScreen.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/auth/screens/MoreScreen.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/auth/screens/OnboardingScreen.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/auth/screens/SplashScreen.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/dashboard/screens/DashboardScreen.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/dashboard/screens/SuperAdminDashboard.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/dashboard/screens/SuperAdminDashboardScreen.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/employes/api.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/employes/screens/EmployesScreen.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/entreprises/api.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/entreprises/hooks.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/entreprises/screens/EntreprisesScreen.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/modules/api.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/modules/hooks.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/modules/screens/ModulesScreen.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/modules/screens/QrCodeModuleScreen.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/modules/screens/RfidModuleScreen.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/notifications/screens/NotificationsScreen.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/organisation/screens/SitesDeptsScreen.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/pointages/api.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/pointages/screens/PointagesScreen.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/pointeuses/api.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/pointeuses/screens/PointeusesScreen.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/rapports/screens/RapportsScreen.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/utilisateurs/api.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/features/utilisateurs/screens/UtilisateursScreen.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/hooks/useAuth.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/hooks/useModule.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/hooks/usePermission.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/hooks/useScope.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/modules/registry.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/navigation/AppNavigator.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/navigation/AuthStack.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/navigation/PlusStack.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/screens/EntrepriseDetailScreen.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/screens/EntreprisesScreen.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/screens/HomeScreen.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/screens/InstallationAssistantScreen.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/screens/LoginScreen.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/screens/ModulesScreen.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/services/api.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/services/entreprises.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/services/http/client.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/services/http/errors.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/services/storage/secureStore.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/theme/colors.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/theme/spacing.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/theme/typography.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/theme/useThemeStyles.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/utils/deviceGeo.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/utils/employeeAccount.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/utils/exportReports.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/utils/notificationFeedback.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/utils/notificationMeta.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/utils/notificationPrefs.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/utils/notifyBus.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/utils/onboardingStorage.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/utils/payrollCalc.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/utils/payrollStore.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/utils/qrMatrix.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/utils/spreadsheetImport.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'expo-mobile/src/utils/terminalUtils.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'index.html', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'metadata.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'package.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'public/assets/aistudio/authHybrid_f3f1a4cd.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'public/assets/aistudio/authJWT_d878e173.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'public/assets/aistudio/config_28df9d46.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'public/assets/aistudio/currentUser_966f4148.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'public/assets/aistudio/db_1737b19b.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'public/assets/aistudio/departements_4090c833.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'public/assets/aistudio/employes_75535d0d.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'public/assets/aistudio/entreprises_8f88b909.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'public/assets/aistudio/health_95957d77.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'public/assets/aistudio/horaires_be86ba23.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'public/assets/aistudio/index_2d4f16c6.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'public/assets/aistudio/mqtt_52bf95d6.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'public/assets/aistudio/pointages_d48a4354.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'public/assets/aistudio/pointeuses_fd0420de.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'public/assets/aistudio/scope_195104ea.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'public/assets/aistudio/sites_07c18cf6.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'public/assets/aistudio/utils_e24a708b.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/App.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/bootstrap/AppProviders.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/bootstrap/RootNavigator.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/components/Can.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/components/ErrorBoundary.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/components/LiveActivityMonitor.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/components/ModuleScopeBar.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/components/NotificationBannerHost.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/components/QrCameraScannerModal.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/components/RoleWelcomeGuide.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/components/feedback/ComingSoon.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/components/feedback/States.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/components/ui/Badge.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/components/ui/Button.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/components/ui/Card.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/components/ui/RealQrCode.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/components/ui/SearchableEnterpriseSelect.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/config/access.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/config/env.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/config/permissions.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/config/roles.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/context/AuthContext.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/context/NotificationContext.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/context/ScopeContext.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/context/ThemeContext.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/admin/screens/EquipementsScreen.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/auth/api.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/auth/screens/LoginScreen.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/auth/screens/MoreScreen.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/auth/screens/OnboardingScreen.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/auth/screens/SplashScreen.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/dashboard/screens/DashboardScreen.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/dashboard/screens/SuperAdminDashboard.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/employes/api.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/employes/screens/EmployesScreen.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/entreprises/api.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/entreprises/hooks.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/modules/api.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/modules/hooks.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/modules/screens/ModulesScreen.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/modules/screens/QrCodeModuleScreen.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/modules/screens/RfidModuleScreen.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/notifications/screens/NotificationsScreen.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/organisation/screens/SitesDeptsScreen.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/pointages/api.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/pointages/screens/PointagesScreen.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/pointeuses/api.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/pointeuses/screens/PointeusesScreen.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/rapports/screens/RapportsScreen.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/utilisateurs/api.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/features/utilisateurs/screens/UtilisateursScreen.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/hooks/useAuth.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/hooks/useModule.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/hooks/usePermission.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/hooks/useScope.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/main.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/modules/registry.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/navigation/AppNavigator.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/screens/EntrepriseDetailScreen.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/screens/EntreprisesScreen.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/screens/InstallationAssistantScreen.jsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/services/api.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/services/entreprises.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/services/http/client.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/services/http/errors.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/services/storage/secureStore.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/styles.css', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/theme/colors.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/theme/spacing.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/theme/typography.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/utils/deviceGeo.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/utils/employeeAccount.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/utils/exportReports.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/utils/notificationFeedback.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/utils/notificationMeta.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/utils/notificationPrefs.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/utils/notifyBus.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/utils/onboardingStorage.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/utils/payrollCalc.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/utils/payrollStore.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/utils/spreadsheetImport.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/utils/terminalUtils.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'vite.config.js', LF will be replaced by CRLF the next time Git touches it
+
+C:\Users\TIEMTORE\Desktop\TalentSphere-Desktop>git commit -m "Version initiale TalentSphere Desktop"
+[main (root-commit) a3b9ad5] Version initiale TalentSphere Desktop
+ 326 files changed, 73383 insertions(+)
+ create mode 100644 .aistudio/artifacts/brain/35f53758-1000-44d2-9c6c-87dcc73dadc8/.tempmediaStorage/media_1796875960791_bedfdeee.jpg
+ create mode 100644 .aistudio/artifacts/brain/35f53758-1000-44d2-9c6c-87dcc73dadc8/.tempmediaStorage/media_1796875962088_c3ab7a34.png
+ create mode 100644 .aistudio/artifacts/brain/35f53758-1000-44d2-9c6c-87dcc73dadc8/.tempmediaStorage/media_1796876198982_cb3b0f37.png
+ create mode 100644 .aistudio/artifacts/brain/35f53758-1000-44d2-9c6c-87dcc73dadc8/.tempmediaStorage/media_1796876199378_0667451f.png
+ create mode 100644 .aistudio/artifacts/brain/35f53758-1000-44d2-9c6c-87dcc73dadc8/.tempmediaStorage/media_1796876199860_a321668f.png
+ create mode 100644 .aistudio/artifacts/brain/35f53758-1000-44d2-9c6c-87dcc73dadc8/.tempmediaStorage/media_1796876211425_11e02187.png
+ create mode 100644 .aistudio/artifacts/brain/35f53758-1000-44d2-9c6c-87dcc73dadc8/.tempmediaStorage/media_1796876211876_ac0cc1f4.png
+ create mode 100644 .aistudio/artifacts/brain/35f53758-1000-44d2-9c6c-87dcc73dadc8/.tempmediaStorage/media_1796876220756_b4234ab2.png
+ create mode 100644 .aistudio/artifacts/brain/35f53758-1000-44d2-9c6c-87dcc73dadc8/.tempmediaStorage/media_1796876221445_459f265c.jpg
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_0.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_1.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_10.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_11.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_12.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_13.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_14.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_15.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_16.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_17.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_18.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_19.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_2.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_20.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_21.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_3.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_4.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_5.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_6.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_7.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_8.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_291_media_9.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_535_media_0.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_535_media_1.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_535_media_2.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_535_media_3.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_535_media_4.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_535_media_5.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_535_media_6.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_535_media_7.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_594_media_0.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_594_media_1.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_594_media_2.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_0.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_1.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_10.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_11.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_12.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_13.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_14.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_15.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_16.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_17.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_18.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_19.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_2.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_20.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_21.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_22.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_23.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_24.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_25.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_26.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_3.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_4.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_5.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_6.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_7.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_8.js
+ create mode 100644 .aistudio/artifacts/brain/6f7f55ef-de61-4f28-8f30-ea0c3ed9e672/.system_generated/logs/media/step_609_media_9.js
+ create mode 100644 .aistudio/artifacts/brain/f91b5619-d42b-49ef-9f0f-9a484d7a6c94/implementation_plan.md
+ create mode 100644 .aistudio/artifacts/brain/f91b5619-d42b-49ef-9f0f-9a484d7a6c94/implementation_plan.md.metadata.json
+ create mode 100644 .env.example
+ create mode 100644 .github/workflows/desktop-build.yml
+ create mode 100644 .gitignore
+ create mode 100644 LICENSE
+ create mode 100644 README.md
+ create mode 100644 assets/android-icon-background.png
+ create mode 100644 assets/android-icon-foreground.png
+ create mode 100644 assets/android-icon-monochrome.png
+ create mode 100644 assets/attendance_alert.wav
+ create mode 100644 assets/favicon.png
+ create mode 100644 assets/icon.png
+ create mode 100644 assets/splash-icon.png
+ create mode 100644 bun.lock
+ create mode 100644 electron-builder.yml
+ create mode 100644 electron/dev.mjs
+ create mode 100644 electron/main.cjs
+ create mode 100644 electron/preload.cjs
+ create mode 100644 eslint.config.js
+ create mode 100644 expo-mobile/AGENTS.md
+ create mode 100644 expo-mobile/App.js
+ create mode 100644 expo-mobile/LISEZ-MOI.md
+ create mode 100644 expo-mobile/README-EXPO.md
+ create mode 100644 expo-mobile/app.json
+ create mode 100644 expo-mobile/assets/android-icon-background.png
+ create mode 100644 expo-mobile/assets/android-icon-foreground.png
+ create mode 100644 expo-mobile/assets/android-icon-monochrome.png
+ create mode 100644 expo-mobile/assets/attendance_alert.wav
+ create mode 100644 expo-mobile/assets/favicon.png
+ create mode 100644 expo-mobile/assets/icon.png
+ create mode 100644 expo-mobile/assets/splash-icon.png
+ create mode 100644 expo-mobile/eas.json
+ create mode 100644 expo-mobile/eslint.config.js
+ create mode 100644 expo-mobile/index.js
+ create mode 100644 expo-mobile/package.json
+ create mode 100644 expo-mobile/src/bootstrap/AppProviders.js
+ create mode 100644 expo-mobile/src/bootstrap/RootNavigator.js
+ create mode 100644 expo-mobile/src/components/Can.js
+ create mode 100644 expo-mobile/src/components/ErrorBoundary.js
+ create mode 100644 expo-mobile/src/components/LiveActivityMonitor.js
+ create mode 100644 expo-mobile/src/components/ModuleScopeBar.js
+ create mode 100644 expo-mobile/src/components/NotificationBannerHost.js
+ create mode 100644 expo-mobile/src/components/QrCameraScannerModal.js
+ create mode 100644 expo-mobile/src/components/RoleWelcomeGuide.js
+ create mode 100644 expo-mobile/src/components/feedback/ComingSoon.js
+ create mode 100644 expo-mobile/src/components/feedback/States.js
+ create mode 100644 expo-mobile/src/components/ui/Badge.js
+ create mode 100644 expo-mobile/src/components/ui/Button.js
+ create mode 100644 expo-mobile/src/components/ui/CalendarPickerModal.js
+ create mode 100644 expo-mobile/src/components/ui/Card.js
+ create mode 100644 expo-mobile/src/components/ui/SearchableEnterpriseSelect.js
+ create mode 100644 expo-mobile/src/config/access.js
+ create mode 100644 expo-mobile/src/config/env.js
+ create mode 100644 expo-mobile/src/config/permissions.js
+ create mode 100644 expo-mobile/src/config/roles.js
+ create mode 100644 expo-mobile/src/context/AuthContext.js
+ create mode 100644 expo-mobile/src/context/NotificationContext.js
+ create mode 100644 expo-mobile/src/context/ScopeContext.js
+ create mode 100644 expo-mobile/src/context/ThemeContext.js
+ create mode 100644 expo-mobile/src/features/admin/screens/EquipementsScreen.js
+ create mode 100644 expo-mobile/src/features/auth/api.js
+ create mode 100644 expo-mobile/src/features/auth/screens/LoginScreen.js
+ create mode 100644 expo-mobile/src/features/auth/screens/MoreScreen.js
+ create mode 100644 expo-mobile/src/features/auth/screens/OnboardingScreen.js
+ create mode 100644 expo-mobile/src/features/auth/screens/SplashScreen.js
+ create mode 100644 expo-mobile/src/features/dashboard/screens/DashboardScreen.js
+ create mode 100644 expo-mobile/src/features/dashboard/screens/SuperAdminDashboard.js
+ create mode 100644 expo-mobile/src/features/dashboard/screens/SuperAdminDashboardScreen.js
+ create mode 100644 expo-mobile/src/features/employes/api.js
+ create mode 100644 expo-mobile/src/features/employes/screens/EmployesScreen.js
+ create mode 100644 expo-mobile/src/features/entreprises/api.js
+ create mode 100644 expo-mobile/src/features/entreprises/hooks.js
+ create mode 100644 expo-mobile/src/features/entreprises/screens/EntreprisesScreen.js
+ create mode 100644 expo-mobile/src/features/modules/api.js
+ create mode 100644 expo-mobile/src/features/modules/hooks.js
+ create mode 100644 expo-mobile/src/features/modules/screens/ModulesScreen.js
+ create mode 100644 expo-mobile/src/features/modules/screens/QrCodeModuleScreen.js
+ create mode 100644 expo-mobile/src/features/modules/screens/RfidModuleScreen.js
+ create mode 100644 expo-mobile/src/features/notifications/screens/NotificationsScreen.js
+ create mode 100644 expo-mobile/src/features/organisation/screens/SitesDeptsScreen.js
+ create mode 100644 expo-mobile/src/features/pointages/api.js
+ create mode 100644 expo-mobile/src/features/pointages/screens/PointagesScreen.js
+ create mode 100644 expo-mobile/src/features/pointeuses/api.js
+ create mode 100644 expo-mobile/src/features/pointeuses/screens/PointeusesScreen.js
+ create mode 100644 expo-mobile/src/features/rapports/screens/RapportsScreen.js
+ create mode 100644 expo-mobile/src/features/utilisateurs/api.js
+ create mode 100644 expo-mobile/src/features/utilisateurs/screens/UtilisateursScreen.js
+ create mode 100644 expo-mobile/src/hooks/useAuth.js
+ create mode 100644 expo-mobile/src/hooks/useModule.js
+ create mode 100644 expo-mobile/src/hooks/usePermission.js
+ create mode 100644 expo-mobile/src/hooks/useScope.js
+ create mode 100644 expo-mobile/src/modules/registry.js
+ create mode 100644 expo-mobile/src/navigation/AppNavigator.js
+ create mode 100644 expo-mobile/src/navigation/AuthStack.js
+ create mode 100644 expo-mobile/src/navigation/PlusStack.js
+ create mode 100644 expo-mobile/src/screens/EntrepriseDetailScreen.js
+ create mode 100644 expo-mobile/src/screens/EntreprisesScreen.js
+ create mode 100644 expo-mobile/src/screens/HomeScreen.js
+ create mode 100644 expo-mobile/src/screens/InstallationAssistantScreen.js
+ create mode 100644 expo-mobile/src/screens/LoginScreen.js
+ create mode 100644 expo-mobile/src/screens/ModulesScreen.js
+ create mode 100644 expo-mobile/src/services/api.js
+ create mode 100644 expo-mobile/src/services/entreprises.js
+ create mode 100644 expo-mobile/src/services/http/client.js
+ create mode 100644 expo-mobile/src/services/http/errors.js
+ create mode 100644 expo-mobile/src/services/storage/secureStore.js
+ create mode 100644 expo-mobile/src/theme/colors.js
+ create mode 100644 expo-mobile/src/theme/spacing.js
+ create mode 100644 expo-mobile/src/theme/typography.js
+ create mode 100644 expo-mobile/src/theme/useThemeStyles.js
+ create mode 100644 expo-mobile/src/utils/deviceGeo.js
+ create mode 100644 expo-mobile/src/utils/employeeAccount.js
+ create mode 100644 expo-mobile/src/utils/exportReports.js
+ create mode 100644 expo-mobile/src/utils/notificationFeedback.js
+ create mode 100644 expo-mobile/src/utils/notificationMeta.js
+ create mode 100644 expo-mobile/src/utils/notificationPrefs.js
+ create mode 100644 expo-mobile/src/utils/notifyBus.js
+ create mode 100644 expo-mobile/src/utils/onboardingStorage.js
+ create mode 100644 expo-mobile/src/utils/payrollCalc.js
+ create mode 100644 expo-mobile/src/utils/payrollStore.js
+ create mode 100644 expo-mobile/src/utils/qrMatrix.js
+ create mode 100644 expo-mobile/src/utils/spreadsheetImport.js
+ create mode 100644 expo-mobile/src/utils/terminalUtils.js
+ create mode 100644 index.html
+ create mode 100644 metadata.json
+ create mode 100644 package.json
+ create mode 100644 public/assets/aistudio/admin_ac374e92.js
+ create mode 100644 public/assets/aistudio/admin_d91c8510.js
+ create mode 100644 public/assets/aistudio/authHybrid_a5ce352d.js
+ create mode 100644 public/assets/aistudio/authHybrid_f3f1a4cd.js
+ create mode 100644 public/assets/aistudio/authJWT_9af49ac2.js
+ create mode 100644 public/assets/aistudio/authJWT_d878e173.js
+ create mode 100644 public/assets/aistudio/auth_57e100f6.js
+ create mode 100644 public/assets/aistudio/auth_b72a8481.js
+ create mode 100644 public/assets/aistudio/config_28df9d46.js
+ create mode 100644 public/assets/aistudio/config_f37e8ee2.js
+ create mode 100644 public/assets/aistudio/currentUser_966f4148.js
+ create mode 100644 public/assets/aistudio/db_173678c0.js
+ create mode 100644 public/assets/aistudio/db_1737b19b.js
+ create mode 100644 public/assets/aistudio/departements_4090c833.js
+ create mode 100644 public/assets/aistudio/departements_efcf8932.js
+ create mode 100644 public/assets/aistudio/employes_75535d0d.js
+ create mode 100644 public/assets/aistudio/employes_9f383e53.js
+ create mode 100644 public/assets/aistudio/entreprises_8f88b909.js
+ create mode 100644 public/assets/aistudio/handlers_57100a4b.js
+ create mode 100644 public/assets/aistudio/health_95957d77.js
+ create mode 100644 public/assets/aistudio/horaires_7c36d7f0.js
+ create mode 100644 public/assets/aistudio/horaires_be86ba23.js
+ create mode 100644 public/assets/aistudio/index_2d4f16c6.js
+ create mode 100644 public/assets/aistudio/index_3d14dc00.js
+ create mode 100644 public/assets/aistudio/joursFeries_c497a24e.js
+ create mode 100644 public/assets/aistudio/joursFeries_cb7b00c6.js
+ create mode 100644 public/assets/aistudio/logger_0bd98880.js
+ create mode 100644 public/assets/aistudio/mqtt_52bf95d6.js
+ create mode 100644 public/assets/aistudio/mqtt_9aafd57d.js
+ create mode 100644 public/assets/aistudio/permissions_3b510b94.js
+ create mode 100644 public/assets/aistudio/pointages_af448779.js
+ create mode 100644 public/assets/aistudio/pointages_d48a4354.js
+ create mode 100644 public/assets/aistudio/pointeuses_b25bb759.js
+ create mode 100644 public/assets/aistudio/pointeuses_fd0420de.js
+ create mode 100644 public/assets/aistudio/presences_b2f4be3f.js
+ create mode 100644 public/assets/aistudio/presences_fdf17562.js
+ create mode 100644 public/assets/aistudio/requireModule_15ce3ef5.js
+ create mode 100644 public/assets/aistudio/requirePermission_237184b5.js
+ create mode 100644 public/assets/aistudio/requireScope_c4657d84.js
+ create mode 100644 public/assets/aistudio/roles_e709bb0b.js
+ create mode 100644 public/assets/aistudio/scopeEntreprise_73544796.js
+ create mode 100644 public/assets/aistudio/scope_195104ea.js
+ create mode 100644 public/assets/aistudio/sites_07c18cf6.js
+ create mode 100644 public/assets/aistudio/sites_7f4cce21.js
+ create mode 100644 public/assets/aistudio/utils_e24a708b.js
+ create mode 100644 public/assets/favicon.png
+ create mode 100644 public/assets/icon.png
+ create mode 100644 src/App.jsx
+ create mode 100644 src/bootstrap/AppProviders.jsx
+ create mode 100644 src/bootstrap/RootNavigator.jsx
+ create mode 100644 src/components/Can.jsx
+ create mode 100644 src/components/ErrorBoundary.jsx
+ create mode 100644 src/components/LiveActivityMonitor.jsx
+ create mode 100644 src/components/ModuleScopeBar.jsx
+ create mode 100644 src/components/NotificationBannerHost.jsx
+ create mode 100644 src/components/QrCameraScannerModal.jsx
+ create mode 100644 src/components/RoleWelcomeGuide.jsx
+ create mode 100644 src/components/feedback/ComingSoon.jsx
+ create mode 100644 src/components/feedback/States.jsx
+ create mode 100644 src/components/ui/Badge.jsx
+ create mode 100644 src/components/ui/Button.jsx
+ create mode 100644 src/components/ui/Card.jsx
+ create mode 100644 src/components/ui/RealQrCode.jsx
+ create mode 100644 src/components/ui/SearchableEnterpriseSelect.jsx
+ create mode 100644 src/config/access.js
+ create mode 100644 src/config/env.js
+ create mode 100644 src/config/permissions.js
+ create mode 100644 src/config/roles.js
+ create mode 100644 src/context/AuthContext.jsx
+ create mode 100644 src/context/NotificationContext.jsx
+ create mode 100644 src/context/ScopeContext.jsx
+ create mode 100644 src/context/ThemeContext.jsx
+ create mode 100644 src/features/admin/screens/EquipementsScreen.jsx
+ create mode 100644 src/features/auth/api.js
+ create mode 100644 src/features/auth/screens/LoginScreen.jsx
+ create mode 100644 src/features/auth/screens/MoreScreen.jsx
+ create mode 100644 src/features/auth/screens/OnboardingScreen.jsx
+ create mode 100644 src/features/auth/screens/SplashScreen.jsx
+ create mode 100644 src/features/dashboard/screens/DashboardScreen.jsx
+ create mode 100644 src/features/dashboard/screens/SuperAdminDashboard.jsx
+ create mode 100644 src/features/employes/api.js
+ create mode 100644 src/features/employes/screens/EmployesScreen.jsx
+ create mode 100644 src/features/entreprises/api.js
+ create mode 100644 src/features/entreprises/hooks.js
+ create mode 100644 src/features/modules/api.js
+ create mode 100644 src/features/modules/hooks.js
+ create mode 100644 src/features/modules/screens/ModulesScreen.jsx
+ create mode 100644 src/features/modules/screens/QrCodeModuleScreen.jsx
+ create mode 100644 src/features/modules/screens/RfidModuleScreen.jsx
+ create mode 100644 src/features/notifications/screens/NotificationsScreen.jsx
+ create mode 100644 src/features/organisation/screens/SitesDeptsScreen.jsx
+ create mode 100644 src/features/pointages/api.js
+ create mode 100644 src/features/pointages/screens/PointagesScreen.jsx
+ create mode 100644 src/features/pointeuses/api.js
+ create mode 100644 src/features/pointeuses/screens/PointeusesScreen.jsx
+ create mode 100644 src/features/rapports/screens/RapportsScreen.jsx
+ create mode 100644 src/features/utilisateurs/api.js
+ create mode 100644 src/features/utilisateurs/screens/UtilisateursScreen.jsx
+ create mode 100644 src/hooks/useAuth.js
+ create mode 100644 src/hooks/useModule.js
+ create mode 100644 src/hooks/usePermission.js
+ create mode 100644 src/hooks/useScope.js
+ create mode 100644 src/main.jsx
+ create mode 100644 src/modules/registry.js
+ create mode 100644 src/navigation/AppNavigator.jsx
+ create mode 100644 src/screens/EntrepriseDetailScreen.jsx
+ create mode 100644 src/screens/EntreprisesScreen.jsx
+ create mode 100644 src/screens/InstallationAssistantScreen.jsx
+ create mode 100644 src/services/api.js
+ create mode 100644 src/services/entreprises.js
+ create mode 100644 src/services/http/client.js
+ create mode 100644 src/services/http/errors.js
+ create mode 100644 src/services/storage/secureStore.js
+ create mode 100644 src/styles.css
+ create mode 100644 src/theme/colors.js
+ create mode 100644 src/theme/spacing.js
+ create mode 100644 src/theme/typography.js
+ create mode 100644 src/utils/deviceGeo.js
+ create mode 100644 src/utils/employeeAccount.js
+ create mode 100644 src/utils/exportReports.js
+ create mode 100644 src/utils/notificationFeedback.js
+ create mode 100644 src/utils/notificationMeta.js
+ create mode 100644 src/utils/notificationPrefs.js
+ create mode 100644 src/utils/notifyBus.js
+ create mode 100644 src/utils/onboardingStorage.js
+ create mode 100644 src/utils/payrollCalc.js
+ create mode 100644 src/utils/payrollStore.js
+ create mode 100644 src/utils/spreadsheetImport.js
+ create mode 100644 src/utils/terminalUtils.js
+ create mode 100644 vite.config.js
+
+C:\Users\TIEMTORE\Desktop\TalentSphere-Desktop>git remote add origin https://github.com/faycaltiemtore4-ui/TalentSphere-Desktop.git
+
+C:\Users\TIEMTORE\Desktop\TalentSphere-Desktop>git push -u origin main
+Enumerating objects: 339, done.
+Counting objects: 100% (339/339), done.
+Delta compression using up to 8 threads
+Compressing objects: 100% (301/301), done.
+Writing objects: 100% (339/339), 2.07 MiB | 993.00 KiB/s, done.
+Total 339 (delta 47), reused 0 (delta 0), pack-reused 0 (from 0)
+remote: Resolving deltas: 100% (47/47), done.
+To https://github.com/faycaltiemtore4-ui/TalentSphere-Desktop.git
+ * [new branch]      main -> main
+branch 'main' set up to track 'origin/main'.
+
+C:\Users\TIEMTORE\Desktop\TalentSphere-Desktop>git tag v1.0.0
+
+C:\Users\TIEMTORE\Desktop\TalentSphere-Desktop>git push origin v1.0.0
+Total 0 (delta 0), reused 0 (delta 0), pack-reused 0 (from 0)
+To https://github.com/faycaltiemtore4-ui/TalentSphere-Desktop.git
+ * [new tag]         v1.0.0 -> v1.0.0
+
+C:\Users\TIEMTORE\Desktop\TalentSphere-Desktop>
+
+
+

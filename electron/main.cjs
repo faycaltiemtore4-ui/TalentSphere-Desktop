@@ -1,4 +1,5 @@
-const { app, BrowserWindow, Menu, shell, session, nativeTheme, dialog } = require('electron');
+const { app, BrowserWindow, Menu, shell, session, nativeTheme, dialog, ipcMain } = require('electron');
+const { execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
@@ -10,6 +11,8 @@ if (process.platform === 'win32') {
 const STATE_FILE = path.join(app.getPath('userData'), 'window-state.json');
 let autoUpdaterInstance = null;
 let manualUpdateCheck = false;
+let isCheckingUpdate = false;
+let updateDownloaded = false;
 
 function getAutoUpdater() {
   if (autoUpdaterInstance) return autoUpdaterInstance;
@@ -19,6 +22,7 @@ function getAutoUpdater() {
     autoUpdater.autoInstallOnAppQuit = true;
 
     autoUpdater.on('update-not-available', () => {
+      isCheckingUpdate = false;
       if (manualUpdateCheck) {
         manualUpdateCheck = false;
         dialog.showMessageBox(mainWindow || undefined, {
@@ -30,6 +34,8 @@ function getAutoUpdater() {
     });
 
     autoUpdater.on('update-downloaded', async (info) => {
+      isCheckingUpdate = false;
+      updateDownloaded = true;
       manualUpdateCheck = false;
       const res = await dialog.showMessageBox(mainWindow || undefined, {
         type: 'info',
@@ -46,6 +52,7 @@ function getAutoUpdater() {
     });
 
     autoUpdater.on('error', (err) => {
+      isCheckingUpdate = false;
       if (manualUpdateCheck) {
         manualUpdateCheck = false;
         dialog.showMessageBox(mainWindow || undefined, {
@@ -75,11 +82,81 @@ function checkForDesktopUpdates(isManual = false) {
     }
     return;
   }
+  if (updateDownloaded && !isManual) return;
+  if (isCheckingUpdate) return;
   const updater = getAutoUpdater();
   if (!updater) return;
   manualUpdateCheck = isManual;
+  isCheckingUpdate = true;
   updater.checkForUpdates().catch(() => {
+    isCheckingUpdate = false;
     manualUpdateCheck = false;
+  });
+}
+
+function getWindowsNativePosition() {
+  return new Promise((resolve) => {
+    if (process.platform !== 'win32') {
+      resolve({
+        ok: false,
+        error: 'Activez la localisation ou saisissez les coordonnées latitude/longitude.',
+      });
+      return;
+    }
+    const psScript = [
+      'Add-Type -AssemblyName System.Device;',
+      '$w = New-Object System.Device.Location.GeoCoordinateWatcher([System.Device.Location.GeoPositionAccuracy]::High);',
+      'try {',
+      '  $w.Start();',
+      '  $limit = (Get-Date).AddSeconds(8);',
+      '  while ($w.Status -ne "Ready" -and $w.Permission -ne "Denied" -and (Get-Date) -lt $limit) { Start-Sleep -Milliseconds 200 };',
+      '  if ($w.Permission -eq "Denied") { Write-Output "DENIED"; exit 0 };',
+      '  $c = $w.Position.Location;',
+      '  if ($c.IsUnknown) { Write-Output "UNKNOWN"; exit 0 };',
+      '  Write-Output ("OK|" + $c.Latitude.ToString([System.Globalization.CultureInfo]::InvariantCulture) + "|" + $c.Longitude.ToString([System.Globalization.CultureInfo]::InvariantCulture) + "|" + [math]::Round($c.HorizontalAccuracy));',
+      '} finally { $w.Stop(); $w.Dispose(); }',
+    ].join(' ');
+
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
+      { timeout: 11000 },
+      (err, stdout) => {
+        if (err) {
+          resolve({
+            ok: false,
+            error: 'Localisation Windows indisponible. Saisissez les coordonnées GPS manuellement.',
+          });
+          return;
+        }
+        const out = String(stdout || '').trim();
+        if (out.startsWith('OK|')) {
+          const [, latStr, lonStr, accStr] = out.split('|');
+          const latitude = Number(latStr);
+          const longitude = Number(lonStr);
+          if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+            resolve({
+              ok: true,
+              latitude: Number(latitude.toFixed(6)),
+              longitude: Number(longitude.toFixed(6)),
+              accuracy: Number.isFinite(Number(accStr)) ? Number(accStr) : 50,
+            });
+            return;
+          }
+        }
+        if (out === 'DENIED') {
+          resolve({
+            ok: false,
+            error: 'Activez la localisation dans Paramètres Windows > Confidentialité > Localisation.',
+          });
+          return;
+        }
+        resolve({
+          ok: false,
+          error: 'Position Windows introuvable. Activez la localisation Windows ou saisissez les coordonnées GPS.',
+        });
+      }
+    );
   });
 }
 
@@ -268,9 +345,18 @@ if (!gotSingleInstanceLock) {
       callback(allowed.includes(permission));
     });
 
+    ipcMain.on('talentsphere:check-updates', () => {
+      checkForDesktopUpdates(false);
+    });
+    ipcMain.handle('talentsphere:get-position', () => getWindowsNativePosition());
+
     buildAppMenu();
     createWindow();
     setTimeout(() => checkForDesktopUpdates(false), 4000);
+    const updateTimer = setInterval(() => checkForDesktopUpdates(false), 30 * 60 * 1000);
+    if (typeof updateTimer.unref === 'function') {
+      updateTimer.unref();
+    }
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {

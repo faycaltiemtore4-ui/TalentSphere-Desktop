@@ -1,8 +1,9 @@
 {
   "name": "talentsphere-mobile",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Application bureau TalentSphere — gestion multi-entreprises, sites, modules et pointeuses biométriques.",
-  "author": "TalentSphere",
+  "homepage": "https://github.com/faycaltiemtore4-ui/TalentSphere-Desktop",
+  "author": "TalentSphere <faytiemtore20@gmail.com>",
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",

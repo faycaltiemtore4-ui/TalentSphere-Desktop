@@ -1,4 +1,4 @@
-const { contextBridge } = require('electron');
+const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('talentsphereDesktop', {
   isDesktop: true,
@@ -7,4 +7,6 @@ contextBridge.exposeInMainWorld('talentsphereDesktop', {
     electron: process.versions.electron,
     chrome: process.versions.chrome,
   },
+  checkUpdates: () => ipcRenderer.send('talentsphere:check-updates'),
+  getNativePosition: () => ipcRenderer.invoke('talentsphere:get-position'),
 });
