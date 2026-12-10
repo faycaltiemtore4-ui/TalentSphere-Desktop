@@ -1,0 +1,1289 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  getEntreprise,
+  getSites,
+  createSite,
+  getModulesEntreprise,
+  activerModule,
+  desactiverModule,
+  updateEntreprise,
+  archiveEntreprise,
+} from '../services/entreprises';
+import { pointagesApi } from '../features/pointages/api';
+import { pointeusesApi } from '../features/pointeuses/api';
+import { employesApi } from '../features/employes/api';
+import {
+  clearLocalTasksForEmployees,
+  getEnterpriseRhSettings,
+  saveEnterpriseRhSettings,
+} from '../utils/payrollStore';
+import { useAuth } from '../hooks/useAuth';
+import { ROLES } from '../config/roles';
+import { Loading, ErrorState } from '../components/feedback/States';
+import { notify, markLocalEntityMutation } from '../utils/notifyBus';
+import { colors } from '../theme/colors';
+
+function getPointeuseSerial(p) {
+  return String(p?.serial || p?.code_bios || '').trim();
+}
+
+function getPointeuseKey(p) {
+  return String(p?.id ?? getPointeuseSerial(p));
+}
+
+export default function EntrepriseDetailScreen({ route, navigation }) {
+  const { entrepriseId } = route.params;
+  const qc = useQueryClient();
+  const { token, user } = useAuth();
+  const isSuperAdmin = user?.role === ROLES.SUPERADMIN;
+  const [entreprise, setEntreprise] = useState(null);
+  const [sites, setSites] = useState([]);
+  const [modules, setModules] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [modalSiteVisible, setModalSiteVisible] = useState(false);
+  const [modalEditVisible, setModalEditVisible] = useState(false);
+  const [confirmArchiveVisible, setConfirmArchiveVisible] = useState(false);
+  const [resetModalVisible, setResetModalVisible] = useState(false);
+  const [resetConfirmText, setResetConfirmText] = useState('');
+  const [resetIncludePresences, setResetIncludePresences] = useState(true);
+  const [resetIncludeLogs, setResetIncludeLogs] = useState(true);
+  const [resetIncludeTasks, setResetIncludeTasks] = useState(true);
+  const [resetTarget, setResetTarget] = useState('');
+  const [resetPeriodMode, setResetPeriodMode] = useState('all');
+  const [resetDepuisDate, setResetDepuisDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [entPointeuses, setEntPointeuses] = useState([]);
+  const [maxFingers, setMaxFingers] = useState('5');
+  const [antiPassbackSec, setAntiPassbackSec] = useState('60');
+  const [rhDevise, setRhDevise] = useState('FCFA');
+  const [rhJourDebutPaie, setRhJourDebutPaie] = useState('1');
+  const [rhSeuilHeuresSup, setRhSeuilHeuresSup] = useState('40');
+  const [rhTauxHeuresSup, setRhTauxHeuresSup] = useState('1.25');
+  const [nomSite, setNomSite] = useState('');
+  const [adresseSite, setAdresseSite] = useState('');
+  const [nomEntreprise, setNomEntreprise] = useState('');
+  const [adresseEntreprise, setAdresseEntreprise] = useState('');
+  const [telephoneEntreprise, setTelephoneEntreprise] = useState('');
+  const [contactEntreprise, setContactEntreprise] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState(null);
+
+  const chargerDonnees = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
+    try {
+      const [ent, sitesData, modulesData, pointeusesData] = await Promise.all([
+        getEntreprise(entrepriseId, token),
+        getSites(entrepriseId, token),
+        getModulesEntreprise(entrepriseId, token),
+        pointeusesApi.list({ entreprise_id: entrepriseId }).catch(() => []),
+      ]);
+      const allPts = Array.isArray(pointeusesData) ? pointeusesData : [];
+      const filteredPts = allPts.filter(
+        (p) => p.entreprise_id == null || String(p.entreprise_id) === String(entrepriseId)
+      );
+      setEntreprise(ent);
+      setSites(Array.isArray(sitesData) ? sitesData : []);
+      setModules(modulesData?.catalogue || []);
+      setEntPointeuses(filteredPts);
+      setResetTarget((prev) => {
+        if (prev === '__ALL__') return prev;
+        if (prev && filteredPts.some((p) => getPointeuseKey(p) === prev)) return prev;
+        if (filteredPts.length === 1) return getPointeuseKey(filteredPts[0]);
+        if (filteredPts.length === 0) return '__ALL__';
+        return '';
+      });
+      setNomEntreprise(ent.nom || '');
+      setAdresseEntreprise(ent.adresse || '');
+      setTelephoneEntreprise(ent.telephone || '');
+      setContactEntreprise(ent.contact || '');
+      setMaxFingers(String(ent.max_fingers_per_employe ?? 5));
+      setAntiPassbackSec(String(ent.anti_passback_sec ?? ent.cooldown_pointage_sec ?? 60));
+      const rhCfg = getEnterpriseRhSettings(entrepriseId, ent);
+      setRhDevise(rhCfg.devise);
+      setRhJourDebutPaie(String(rhCfg.jour_debut_paie));
+      setRhSeuilHeuresSup(String(rhCfg.seuil_heures_sup));
+      setRhTauxHeuresSup(String(rhCfg.taux_heures_sup));
+    } catch {
+      setLoadError('Impossible de charger les données');
+    } finally {
+      setLoading(false);
+    }
+  }, [entrepriseId, token]);
+
+  useEffect(() => {
+    chargerDonnees();
+  }, [chargerDonnees]);
+
+  const toggleModule = async (moduleCode, isActive) => {
+    try {
+      if (isActive) {
+        await desactiverModule(entrepriseId, moduleCode, token);
+      } else {
+        await activerModule(entrepriseId, moduleCode, token);
+      }
+      setModules((prev) =>
+        prev.map((m) => (m.code === moduleCode ? { ...m, active: !isActive } : m))
+      );
+      notify({
+        nature: 'module',
+        tone: isActive ? 'warning' : 'success',
+        title: isActive ? 'Module désactivé' : 'Module activé',
+        message: moduleCode,
+      });
+    } catch {
+      setFeedback({ type: 'error', message: 'Impossible de modifier le module' });
+      notify({
+        nature: 'module',
+        tone: 'error',
+        title: 'Échec modification module',
+        message: 'Impossible de modifier le module',
+      });
+    }
+  };
+
+  const handleCreateSite = async (e) => {
+    e.preventDefault();
+    if (!nomSite.trim()) {
+      setFeedback({ type: 'error', message: 'Le nom du site est requis' });
+      notify({
+        nature: 'site',
+        tone: 'error',
+        title: 'Nom de site manquant',
+        message: 'Le nom du site est requis',
+      });
+      return;
+    }
+    setSaving(true);
+    try {
+      const created = await createSite(
+        {
+          entreprise_id: entrepriseId,
+          nom: nomSite,
+          adresse: adresseSite,
+        },
+        token
+      );
+      const createdName = nomSite.trim();
+      setFeedback({ type: 'success', message: 'Site créé !' });
+      markLocalEntityMutation('site', created?.id);
+      notify({
+        nature: 'site',
+        tone: 'success',
+        title: 'Site créé avec succès',
+        message: createdName,
+      });
+      setModalSiteVisible(false);
+      setNomSite('');
+      setAdresseSite('');
+      await chargerDonnees();
+    } catch (error) {
+      const msg = error.response?.data?.error || 'Erreur de création';
+      setFeedback({
+        type: 'error',
+        message: msg,
+      });
+      notify({
+        nature: 'site',
+        tone: 'error',
+        title: 'Échec création site',
+        message: msg,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUpdateEntreprise = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await updateEntreprise(
+        entrepriseId,
+        {
+          nom: nomEntreprise,
+          adresse: adresseEntreprise,
+          telephone: telephoneEntreprise,
+          contact: contactEntreprise,
+        },
+        token
+      );
+      setFeedback({ type: 'success', message: 'Entreprise mise à jour !' });
+      markLocalEntityMutation('entreprise', entrepriseId);
+      notify({
+        nature: 'entreprise',
+        tone: 'success',
+        title: 'Entreprise mise à jour',
+        message: nomEntreprise.trim(),
+      });
+      setModalEditVisible(false);
+      await chargerDonnees();
+    } catch (error) {
+      const msg = error.response?.data?.error || 'Erreur de mise à jour';
+      setFeedback({
+        type: 'error',
+        message: msg,
+      });
+      notify({
+        nature: 'entreprise',
+        tone: 'error',
+        title: 'Échec mise à jour entreprise',
+        message: msg,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConfirmArchive = async () => {
+    setSaving(true);
+    try {
+      await archiveEntreprise(entrepriseId, token);
+      markLocalEntityMutation('entreprise', entrepriseId);
+      notify({
+        nature: 'entreprise',
+        tone: 'warning',
+        title: 'Entreprise archivée',
+        message: entreprise?.nom || '',
+      });
+      setConfirmArchiveVisible(false);
+      navigation.goBack();
+    } catch {
+      setFeedback({ type: 'error', message: "Impossible d'archiver" });
+      notify({
+        nature: 'entreprise',
+        tone: 'error',
+        title: "Échec de l'archivage",
+        message: "Impossible d'archiver l'entreprise",
+      });
+      setConfirmArchiveVisible(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveBioConfig = async (e) => {
+    e.preventDefault();
+    const parsedMax = Math.min(10, Math.max(1, Number(maxFingers || 5)));
+    const parsedCooldown = Math.max(0, Number(antiPassbackSec || 0));
+    setSaving(true);
+    try {
+      await updateEntreprise(
+        entrepriseId,
+        {
+          max_fingers_per_employe: parsedMax,
+          anti_passback_sec: parsedCooldown,
+          cooldown_pointage_sec: parsedCooldown,
+        },
+        token
+      );
+      qc.invalidateQueries({ queryKey: ['entreprises'] });
+      setFeedback({ type: 'success', message: 'Règles biométriques enregistrées' });
+      notify({
+        nature: 'entreprise',
+        tone: 'success',
+        title: 'Paramètres biométriques enregistrés',
+        message: `${entreprise?.nom || ''} • Max ${parsedMax} doigts • Cooldown ${parsedCooldown}s`,
+      });
+      await chargerDonnees();
+    } catch (error) {
+      const msg = error.response?.data?.error || 'Impossible de sauvegarder la config biométrique';
+      setFeedback({ type: 'error', message: msg });
+      notify({
+        nature: 'entreprise',
+        tone: 'error',
+        title: 'Échec config biométrique',
+        message: msg,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveRhConfig = async (e) => {
+    e.preventDefault();
+    const payload = {
+      devise: rhDevise.trim() || 'FCFA',
+      jour_debut_paie: Math.min(28, Math.max(1, Number(rhJourDebutPaie || 1))),
+      seuil_heures_sup: Math.max(1, Number(rhSeuilHeuresSup || 40)),
+      taux_heures_sup: Math.max(1, Number(rhTauxHeuresSup || 1.25)),
+    };
+    saveEnterpriseRhSettings(entrepriseId, payload);
+    setSaving(true);
+    try {
+      await updateEntreprise(entrepriseId, payload, token);
+      qc.invalidateQueries({ queryKey: ['entreprises'] });
+      await chargerDonnees();
+    } catch {
+      // Conservation locale même si le backend n'a pas encore ces colonnes
+    } finally {
+      setSaving(false);
+    }
+    setFeedback({ type: 'success', message: 'Paramètres RH & Paie enregistrés' });
+    notify({
+      nature: 'entreprise',
+      tone: 'success',
+      title: 'Paramètres RH & Paie enregistrés',
+      message: `${entreprise?.nom || ''} • ${payload.devise} • Cycle le ${payload.jour_debut_paie}`,
+    });
+  };
+
+  const selectedResetPointeuse =
+    resetTarget && resetTarget !== '__ALL__'
+      ? entPointeuses.find((p) => getPointeuseKey(p) === resetTarget) || null
+      : null;
+  const selectedResetSerial = selectedResetPointeuse
+    ? getPointeuseSerial(selectedResetPointeuse)
+    : '';
+  const isResetAllTargets = resetTarget === '__ALL__';
+
+  const handleSelectResetTarget = (nextTarget) => {
+    setResetTarget(nextTarget);
+    setResetIncludePresences(nextTarget === '__ALL__');
+  };
+
+  const handleResetPointages = async () => {
+    if (!resetTarget && entPointeuses.length > 0) {
+      setFeedback({ type: 'error', message: 'Veuillez sélectionner une pointeuse à réinitialiser' });
+      return;
+    }
+    const resolvedDepuis =
+      resetPeriodMode === 'today'
+        ? new Date().toISOString().slice(0, 10)
+        : resetPeriodMode === 'custom'
+          ? resetDepuisDate.trim()
+          : '';
+    if (resetPeriodMode === 'custom' && !/^\d{4}-\d{2}-\d{2}$/.test(resolvedDepuis)) {
+      setFeedback({ type: 'error', message: 'Format de date attendu : AAAA-MM-JJ' });
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await pointagesApi.resetEntreprisePointages(entrepriseId, {
+        include_presences: resetIncludePresences,
+        include_logs: resetIncludeLogs,
+        ...(selectedResetPointeuse
+          ? {
+              pointeuse_id: selectedResetPointeuse.id,
+              ...(selectedResetSerial
+                ? { serial_pointeuse: selectedResetSerial, pointeuse_serial: selectedResetSerial }
+                : {}),
+            }
+          : {}),
+        ...(resolvedDepuis
+          ? { depuis: `${resolvedDepuis}T00:00:00.000Z`, date_debut: resolvedDepuis }
+          : {}),
+      });
+      if (resetIncludeTasks) {
+        try {
+          const entEmps = await employesApi.list({
+            entreprise_id: entrepriseId,
+            statut: 'tous',
+            limit: 500,
+          });
+          clearLocalTasksForEmployees(
+            (entEmps || []).map((em) => em.id),
+            resolvedDepuis
+          );
+        } catch {
+          // ignore local task cleanup errors
+        }
+      }
+      qc.invalidateQueries({ queryKey: ['pointages'] });
+      qc.invalidateQueries({ queryKey: ['presences'] });
+      qc.invalidateQueries({ queryKey: ['admin-stats'] });
+      qc.invalidateQueries({ queryKey: ['admin-logs'] });
+      qc.invalidateQueries({ queryKey: ['entreprises'] });
+      setResetModalVisible(false);
+      setResetConfirmText('');
+      const scopeDesc = selectedResetPointeuse
+        ? `Pointeuse ${selectedResetPointeuse.nom || selectedResetSerial}${resolvedDepuis ? ` depuis ${resolvedDepuis}` : ''}`
+        : resolvedDepuis
+          ? `Depuis ${resolvedDepuis}`
+          : 'Toute l’entreprise';
+      const msg = res?.message || `Pointages de test remis à zéro (${scopeDesc}).`;
+      setFeedback({ type: 'success', message: msg });
+      notify({
+        nature: 'entreprise',
+        tone: 'warning',
+        title: selectedResetPointeuse ? 'Pointeuse réinitialisée (tests)' : 'Entreprise remise à zéro (tests)',
+        message: `${entreprise?.nom || ''} • ${msg}`,
+      });
+      await chargerDonnees();
+    } catch (error) {
+      const msg = error.message || 'Impossible de réinitialiser les pointages';
+      setFeedback({ type: 'error', message: msg });
+      notify({
+        nature: 'entreprise',
+        tone: 'error',
+        title: 'Échec de réinitialisation',
+        message: msg,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) return <Loading />;
+  if (loadError || !entreprise) {
+    return <ErrorState message={loadError || 'Entreprise introuvable'} onRetry={chargerDonnees} />;
+  }
+
+  return (
+    <div>
+      {feedback && (
+        <div className={`toast-banner ${feedback.type === 'error' ? 'toast-error' : 'toast-success'}`}>
+          <span>{feedback.message}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', fontWeight: 700 }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      <h2 style={{ fontSize: 26, fontWeight: 700, color: colors.text, margin: '0 0 6px' }}>
+        {entreprise.nom}
+      </h2>
+      {entreprise.adresse && (
+        <div style={{ fontSize: 14, color: colors.textMuted, marginTop: 4 }}>{entreprise.adresse}</div>
+      )}
+      {entreprise.telephone && (
+        <div style={{ fontSize: 14, color: colors.textMuted, marginTop: 4 }}>📞 {entreprise.telephone}</div>
+      )}
+      {entreprise.contact && (
+        <div style={{ fontSize: 14, color: colors.textMuted, marginTop: 4 }}>✉️ {entreprise.contact}</div>
+      )}
+      {entreprise.cree_le && (
+        <div style={{ fontSize: 14, color: colors.textMuted, marginTop: 4 }}>
+          📅 Créée le : {new Date(entreprise.cree_le).toLocaleDateString()}
+        </div>
+      )}
+
+      {/* Compteurs */}
+      <div style={{ display: 'flex', gap: 8, margin: '20px 0' }}>
+        <div
+          style={{
+            flex: 1,
+            backgroundColor: colors.card,
+            border: `1px solid ${colors.border}`,
+            padding: 15,
+            borderRadius: 12,
+            textAlign: 'center',
+          }}
+        >
+          <div style={{ fontSize: 24, fontWeight: 700, color: colors.primary }}>
+            {entreprise.compteurs?.sites || 0}
+          </div>
+          <div style={{ fontSize: 12, color: colors.textMuted }}>Sites</div>
+        </div>
+        <div
+          style={{
+            flex: 1,
+            backgroundColor: colors.card,
+            border: `1px solid ${colors.border}`,
+            padding: 15,
+            borderRadius: 12,
+            textAlign: 'center',
+          }}
+        >
+          <div style={{ fontSize: 24, fontWeight: 700, color: colors.primary }}>
+            {entreprise.compteurs?.employes || 0}
+          </div>
+          <div style={{ fontSize: 12, color: colors.textMuted }}>Employés</div>
+        </div>
+        <div
+          style={{
+            flex: 1,
+            backgroundColor: colors.card,
+            border: `1px solid ${colors.border}`,
+            padding: 15,
+            borderRadius: 12,
+            textAlign: 'center',
+          }}
+        >
+          <div style={{ fontSize: 24, fontWeight: 700, color: colors.primary }}>
+            {entreprise.compteurs?.pointeuses || 0}
+          </div>
+          <div style={{ fontSize: 12, color: colors.textMuted }}>Pointeuses</div>
+        </div>
+      </div>
+
+      {/* Boutons d'action */}
+      <div style={{ display: 'flex', gap: 12, marginBottom: 15 }}>
+        <button
+          type="button"
+          onClick={() => setModalEditVisible(true)}
+          style={{
+            flex: 1,
+            backgroundColor: colors.primary,
+            color: '#fff',
+            padding: 12,
+            borderRadius: 8,
+            border: 'none',
+            fontWeight: 700,
+            cursor: 'pointer',
+          }}
+        >
+          ✏️ Modifier
+        </button>
+        <button
+          type="button"
+          onClick={() => setConfirmArchiveVisible(true)}
+          style={{
+            flex: 1,
+            backgroundColor: colors.danger,
+            color: '#fff',
+            padding: 12,
+            borderRadius: 8,
+            border: 'none',
+            fontWeight: 700,
+            cursor: 'pointer',
+          }}
+        >
+          🗑️ Archiver
+        </button>
+      </div>
+
+      {/* Assistant d'installation */}
+      <button
+        type="button"
+        onClick={() => navigation.navigate('InstallationAssistant', { entrepriseId })}
+        style={{
+          width: '100%',
+          backgroundColor: colors.success,
+          color: '#fff',
+          padding: 15,
+          borderRadius: 8,
+          border: 'none',
+          fontSize: 16,
+          fontWeight: 700,
+          cursor: 'pointer',
+          marginBottom: 20,
+        }}
+      >
+        🔧 Installer une pointeuse
+      </button>
+
+      {/* Sites */}
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          marginTop: 20,
+          marginBottom: 10,
+        }}
+      >
+        <h3 style={{ fontSize: 18, fontWeight: 700, color: colors.text, margin: 0 }}>
+          Sites ({sites.length})
+        </h3>
+        <button
+          type="button"
+          onClick={() => setModalSiteVisible(true)}
+          style={{
+            background: 'none',
+            border: 'none',
+            fontSize: 14,
+            color: colors.primary,
+            fontWeight: 700,
+            cursor: 'pointer',
+          }}
+        >
+          + Ajouter
+        </button>
+      </div>
+      {sites.length === 0 ? (
+        <p style={{ textAlign: 'center', color: colors.textMuted, margin: '10px 0 20px' }}>
+          Aucun site pour cette entreprise
+        </p>
+      ) : (
+        sites.map((site) => (
+          <div
+            key={site.id}
+            style={{
+              backgroundColor: colors.card,
+              border: `1px solid ${colors.border}`,
+              padding: 15,
+              borderRadius: 8,
+              marginBottom: 8,
+            }}
+          >
+            <div style={{ fontSize: 16, fontWeight: 600, color: colors.text }}>{site.nom}</div>
+            <div style={{ fontSize: 13, color: colors.textMuted, marginTop: 2 }}>
+              {site.adresse || 'Adresse non renseignée'}
+            </div>
+          </div>
+        ))
+      )}
+
+      {/* Modules */}
+      <h3 style={{ fontSize: 18, fontWeight: 700, color: colors.text, marginTop: 20, marginBottom: 10 }}>
+        Modules
+      </h3>
+      {modules.map((mod) => (
+        <div
+          key={mod.code}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            backgroundColor: colors.card,
+            border: `1px solid ${colors.border}`,
+            padding: 15,
+            borderRadius: 8,
+            marginBottom: 8,
+            gap: 10,
+          }}
+        >
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 16, fontWeight: 600, color: colors.text }}>{mod.nom}</div>
+            {mod.description && (
+              <div style={{ fontSize: 12, color: colors.textMuted, marginTop: 2 }}>{mod.description}</div>
+            )}
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={mod.active}
+            className="switch-track"
+            style={{ backgroundColor: mod.active ? colors.primary : colors.secondary }}
+            onClick={() => toggleModule(mod.code, mod.active)}
+          >
+            <span
+              className="switch-thumb"
+              style={{ transform: mod.active ? 'translateX(20px)' : 'translateX(0)' }}
+            />
+          </button>
+        </div>
+      ))}
+
+      <h3 style={{ fontSize: 18, fontWeight: 700, color: colors.text, marginTop: 24, marginBottom: 10 }}>
+        Paramètres RH &amp; Paie
+      </h3>
+      <form
+        onSubmit={handleSaveRhConfig}
+        style={{
+          backgroundColor: colors.card,
+          border: `1px solid ${colors.border}`,
+          padding: 15,
+          borderRadius: 10,
+          marginBottom: 14,
+        }}
+      >
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ flex: 1, minWidth: 140 }}>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+              Devise par défaut
+            </label>
+            <select
+              className="input"
+              value={rhDevise}
+              onChange={(e) => setRhDevise(e.target.value)}
+            >
+              <option value="FCFA">FCFA (XOF / XAF)</option>
+              <option value="EUR">EUR (€)</option>
+              <option value="USD">USD ($)</option>
+              <option value="MAD">MAD</option>
+              <option value="GNF">GNF</option>
+            </select>
+          </div>
+          <div style={{ flex: 1, minWidth: 140 }}>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+              Début du cycle de paie
+            </label>
+            <select
+              className="input"
+              value={rhJourDebutPaie}
+              onChange={(e) => setRhJourDebutPaie(e.target.value)}
+            >
+              <option value="1">1er du mois (calendrier)</option>
+              <option value="15">15 du mois</option>
+              <option value="20">20 du mois</option>
+              <option value="25">25 du mois</option>
+              <option value="26">26 du mois</option>
+            </select>
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ flex: 1, minWidth: 140 }}>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+              Seuil hebdo heures sup. (h)
+            </label>
+            <input
+              className="input"
+              type="number"
+              min="1"
+              max="80"
+              value={rhSeuilHeuresSup}
+              onChange={(e) => setRhSeuilHeuresSup(e.target.value)}
+            />
+          </div>
+          <div style={{ flex: 1, minWidth: 140 }}>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+              Majoration heures sup.
+            </label>
+            <select
+              className="input"
+              value={rhTauxHeuresSup}
+              onChange={(e) => setRhTauxHeuresSup(e.target.value)}
+            >
+              <option value="1">Normal (×1)</option>
+              <option value="1.15">+15% (×1,15)</option>
+              <option value="1.25">+25% (×1,25)</option>
+              <option value="1.35">+35% (×1,35)</option>
+              <option value="1.5">+50% (×1,5)</option>
+              <option value="2">+100% (×2)</option>
+            </select>
+          </div>
+        </div>
+        <button
+          type="submit"
+          className="btn"
+          disabled={saving}
+          style={{ backgroundColor: colors.primary, marginTop: 4 }}
+        >
+          {saving ? <span className="spinner-sm" /> : 'Enregistrer les paramètres RH'}
+        </button>
+      </form>
+
+      {isSuperAdmin && (
+        <>
+          <h3 style={{ fontSize: 18, fontWeight: 700, color: colors.text, marginTop: 24, marginBottom: 10 }}>
+            Règles biométriques (Super Admin)
+          </h3>
+          <form
+            onSubmit={handleSaveBioConfig}
+            style={{
+              backgroundColor: colors.card,
+              border: `1px solid ${colors.border}`,
+              padding: 15,
+              borderRadius: 10,
+              marginBottom: 14,
+            }}
+          >
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+              Empreintes max par employé (1 à 10)
+            </label>
+            <select
+              className="input"
+              value={maxFingers}
+              onChange={(e) => setMaxFingers(e.target.value)}
+            >
+              {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => (
+                <option key={n} value={String(n)}>
+                  {n} doigt{n > 1 ? 's' : ''} maximum
+                </option>
+              ))}
+            </select>
+
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+              Anti-double pointage (délai minimum entre 2 scans)
+            </label>
+            <select
+              className="input"
+              value={antiPassbackSec}
+              onChange={(e) => setAntiPassbackSec(e.target.value)}
+            >
+              <option value="0">Désactivé (0s)</option>
+              <option value="30">30 secondes</option>
+              <option value="60">1 minute (60s)</option>
+              <option value="120">2 minutes (120s)</option>
+              <option value="300">5 minutes (300s)</option>
+            </select>
+
+            <button
+              type="submit"
+              className="btn"
+              disabled={saving}
+              style={{ backgroundColor: colors.primary, marginTop: 4 }}
+            >
+              {saving ? <span className="spinner-sm" /> : 'Enregistrer les règles biométriques'}
+            </button>
+          </form>
+
+          <div
+            style={{
+              backgroundColor: colors.dangerSoft,
+              border: `1px solid ${colors.dangerBorder}`,
+              borderRadius: 10,
+              padding: 15,
+              marginBottom: 20,
+            }}
+          >
+            <div style={{ fontSize: 16, fontWeight: 700, color: colors.dangerText, marginBottom: 6 }}>
+              Fin des tests — Réinitialiser les pointages
+            </div>
+            <div style={{ fontSize: 13, color: colors.dangerText, lineHeight: '19px', marginBottom: 12 }}>
+              Sélectionnez la pointeuse dont vous voulez supprimer les pointages de test afin de ne pas effacer l&apos;historique des pointeuses déjà en production. Les employés, sites, départements, horaires et empreintes restent intacts.
+            </div>
+
+            {entPointeuses.length > 0 && (
+              <div style={{ marginBottom: 12 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: colors.dangerText, marginBottom: 6 }}>
+                  1. Choisissez la pointeuse à réinitialiser ({entPointeuses.length} dans cette entreprise) :
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {entPointeuses.map((p) => {
+                    const key = getPointeuseKey(p);
+                    const serial = getPointeuseSerial(p);
+                    const active = resetTarget === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => handleSelectResetTarget(key)}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          width: '100%',
+                          textAlign: 'left',
+                          padding: '10px 12px',
+                          borderRadius: 8,
+                          border: `2px solid ${active ? colors.primary : colors.dangerBorder}`,
+                          backgroundColor: active ? colors.accentSurface : colors.card,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontSize: 14, fontWeight: 700, color: colors.text }}>
+                            {p.nom || serial || 'Pointeuse'}
+                          </div>
+                          <div style={{ fontSize: 12, color: colors.textMuted, marginTop: 2 }}>
+                            {[serial || null, p.site_nom || null, p.departement_nom || null]
+                              .filter(Boolean)
+                              .join(' • ')}
+                          </div>
+                        </div>
+                        <span
+                          style={{
+                            width: 18,
+                            height: 18,
+                            borderRadius: 9,
+                            border: `2px solid ${active ? colors.primary : colors.secondary}`,
+                            backgroundColor: active ? colors.primary : 'transparent',
+                            flexShrink: 0,
+                          }}
+                        />
+                      </button>
+                    );
+                  })}
+
+                  {entPointeuses.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectResetTarget('__ALL__')}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                        width: '100%',
+                        textAlign: 'left',
+                        padding: '9px 12px',
+                        borderRadius: 8,
+                        border: `2px solid ${isResetAllTargets ? colors.danger : colors.dangerBorder}`,
+                        backgroundColor: isResetAllTargets ? colors.dangerSoft : colors.card,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: colors.dangerText }}>
+                          ⚠️ Toute l&apos;entreprise (toutes les pointeuses)
+                        </div>
+                        <div style={{ fontSize: 11, color: colors.dangerText, marginTop: 1 }}>
+                          Efface aussi les anciennes pointeuses si aucune date n&apos;est choisie
+                        </div>
+                      </div>
+                      <span
+                        style={{
+                          width: 18,
+                          height: 18,
+                          borderRadius: 9,
+                          border: `2px solid ${isResetAllTargets ? colors.danger : colors.secondary}`,
+                          backgroundColor: isResetAllTargets ? colors.danger : 'transparent',
+                          flexShrink: 0,
+                        }}
+                      />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={!resetTarget && entPointeuses.length > 0}
+              onClick={() => {
+                setResetConfirmText('');
+                setResetPeriodMode('all');
+                setResetDepuisDate(new Date().toISOString().slice(0, 10));
+                setResetIncludePresences(resetTarget === '__ALL__' || entPointeuses.length === 0);
+                setResetModalVisible(true);
+              }}
+              style={{
+                width: '100%',
+                backgroundColor:
+                  !resetTarget && entPointeuses.length > 0 ? colors.secondary : colors.danger,
+                color: '#fff',
+                padding: 12,
+                borderRadius: 8,
+                border: 'none',
+                fontSize: 14,
+                fontWeight: 700,
+                cursor:
+                  !resetTarget && entPointeuses.length > 0 ? 'not-allowed' : 'pointer',
+              }}
+            >
+              {!resetTarget && entPointeuses.length > 0
+                ? 'Sélectionnez d’abord une pointeuse ci-dessus'
+                : selectedResetPointeuse
+                  ? `Supprimer les tests de : ${selectedResetPointeuse.nom || selectedResetSerial}${selectedResetSerial ? ` (${selectedResetSerial})` : ''}`
+                  : '⚠️ Réinitialiser toute l’entreprise'}
+            </button>
+          </div>
+        </>
+      )}
+
+      {/* Modal Ajout Site */}
+      {modalSiteVisible && (
+        <div className="modal-backdrop">
+          <div className="modal-sheet">
+            <h3 style={{ fontSize: 22, fontWeight: 700, color: colors.text, marginBottom: 20, textAlign: 'center', marginTop: 0 }}>
+              Nouveau Site
+            </h3>
+            <form onSubmit={handleCreateSite}>
+              <input
+                className="input"
+                placeholder="Nom du site *"
+                value={nomSite}
+                onChange={(e) => setNomSite(e.target.value)}
+              />
+              <input
+                className="input"
+                placeholder="Adresse"
+                value={adresseSite}
+                onChange={(e) => setAdresseSite(e.target.value)}
+              />
+              <button
+                type="submit"
+                className="btn"
+                style={{ backgroundColor: colors.primary, marginTop: 10 }}
+                disabled={saving}
+              >
+                {saving ? <span className="spinner-sm" /> : 'Créer'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setModalSiteVisible(false)}
+                style={{
+                  width: '100%',
+                  padding: 14,
+                  background: 'none',
+                  border: 'none',
+                  color: colors.danger,
+                  fontSize: 16,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Annuler
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Modification Entreprise */}
+      {modalEditVisible && (
+        <div className="modal-backdrop">
+          <div className="modal-sheet">
+            <h3 style={{ fontSize: 22, fontWeight: 700, color: colors.text, marginBottom: 20, textAlign: 'center', marginTop: 0 }}>
+              Modifier l'entreprise
+            </h3>
+            <form onSubmit={handleUpdateEntreprise}>
+              <input
+                className="input"
+                placeholder="Nom"
+                value={nomEntreprise}
+                onChange={(e) => setNomEntreprise(e.target.value)}
+              />
+              <input
+                className="input"
+                placeholder="Adresse"
+                value={adresseEntreprise}
+                onChange={(e) => setAdresseEntreprise(e.target.value)}
+              />
+              <input
+                className="input"
+                placeholder="Téléphone"
+                value={telephoneEntreprise}
+                onChange={(e) => setTelephoneEntreprise(e.target.value)}
+              />
+              <input
+                className="input"
+                placeholder="Contact"
+                value={contactEntreprise}
+                onChange={(e) => setContactEntreprise(e.target.value)}
+              />
+              <button
+                type="submit"
+                className="btn"
+                style={{ backgroundColor: colors.primary, marginTop: 10 }}
+                disabled={saving}
+              >
+                {saving ? <span className="spinner-sm" /> : 'Enregistrer'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setModalEditVisible(false)}
+                style={{
+                  width: '100%',
+                  padding: 14,
+                  background: 'none',
+                  border: 'none',
+                  color: colors.danger,
+                  fontSize: 16,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Annuler
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Archivage */}
+      {confirmArchiveVisible && (
+        <div className="modal-backdrop">
+          <div className="modal-sheet">
+            <h3 style={{ fontSize: 20, fontWeight: 700, color: colors.text, marginBottom: 10, textAlign: 'center', marginTop: 0 }}>
+              Archiver l'entreprise
+            </h3>
+            <p style={{ color: colors.textMuted, textAlign: 'center', marginBottom: 20 }}>
+              Voulez-vous vraiment archiver &laquo; {entreprise.nom} &raquo; ? Elle ne sera plus visible dans la liste.
+            </p>
+            <button
+              type="button"
+              className="btn"
+              style={{ backgroundColor: colors.danger }}
+              onClick={handleConfirmArchive}
+              disabled={saving}
+            >
+              {saving ? <span className="spinner-sm" /> : 'Archiver'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmArchiveVisible(false)}
+              style={{
+                width: '100%',
+                padding: 14,
+                background: 'none',
+                border: 'none',
+                color: colors.textMuted,
+                fontSize: 16,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Annuler
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Réinitialisation Tests */}
+      {resetModalVisible && isSuperAdmin && (
+        <div className="modal-backdrop">
+          <div className="modal-sheet">
+            <h3 style={{ fontSize: 20, fontWeight: 700, color: colors.danger, marginBottom: 10, textAlign: 'center', marginTop: 0 }}>
+              Réinitialiser les pointages de test
+            </h3>
+            <p style={{ color: colors.textMuted, fontSize: 13, lineHeight: '19px', marginBottom: 12 }}>
+              Entreprise : <strong style={{ color: colors.text }}>{entreprise.nom}</strong>.
+              <br />
+              Les sites, départements, employés, horaires, pointeuses BIOS et <strong>empreintes enrôlées seront conservés</strong>.
+            </p>
+
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+              Pointeuse ciblée
+            </label>
+            <select
+              className="input"
+              value={resetTarget}
+              onChange={(e) => handleSelectResetTarget(e.target.value)}
+              style={{ marginBottom: 8 }}
+            >
+              {entPointeuses.length > 1 && (
+                <option value="">-- Sélectionner une pointeuse --</option>
+              )}
+              {entPointeuses.map((p) => {
+                const key = getPointeuseKey(p);
+                const serial = getPointeuseSerial(p);
+                return (
+                  <option key={key} value={key}>
+                    Uniquement : {p.nom || serial}{serial ? ` (${serial})` : ''}
+                  </option>
+                );
+              })}
+              <option value="__ALL__">
+                ⚠️ Toute l&apos;entreprise ({entPointeuses.length} pointeuse{entPointeuses.length > 1 ? 's' : ''})
+              </option>
+            </select>
+
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+              Période à effacer
+            </label>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+              {[
+                ['all', "Tout l'historique"],
+                ['today', "Aujourd'hui"],
+                ['custom', 'À partir du...'],
+              ].map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setResetPeriodMode(k)}
+                  style={{
+                    flex: 1,
+                    padding: '7px 8px',
+                    borderRadius: 6,
+                    border: `1px solid ${resetPeriodMode === k ? colors.primary : colors.border}`,
+                    backgroundColor: resetPeriodMode === k ? colors.primary : colors.surfaceMuted,
+                    color: resetPeriodMode === k ? '#fff' : colors.text,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+            {resetPeriodMode === 'custom' && (
+              <input
+                className="input"
+                type="date"
+                value={resetDepuisDate}
+                onChange={(e) => setResetDepuisDate(e.target.value)}
+                style={{ marginBottom: 8 }}
+              />
+            )}
+
+            {entPointeuses.length > 1 && isResetAllTargets && resetPeriodMode === 'all' && (
+              <div
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  backgroundColor: colors.warningSoft,
+                  border: `1px solid ${colors.warningBorder}`,
+                  color: colors.warningText,
+                  fontSize: 12,
+                  lineHeight: '17px',
+                  marginBottom: 10,
+                }}
+              >
+                ⚠️ Attention : cette entreprise possède {entPointeuses.length} pointeuses. En gardant &laquo; Toute l&apos;entreprise &raquo;, l&apos;historique des anciennes pointeuses sera aussi effacé. Sélectionnez uniquement la nouvelle pointeuse (ou une date) pour les préserver.
+              </div>
+            )}
+
+            {selectedResetPointeuse && (
+              <div
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  backgroundColor: colors.successSoft,
+                  border: `1px solid ${colors.successBorder}`,
+                  color: colors.successText,
+                  fontSize: 12,
+                  lineHeight: '17px',
+                  marginBottom: 10,
+                }}
+              >
+                ✓ Seuls les pointages/logs de <strong>{selectedResetPointeuse.nom || selectedResetSerial}</strong>{selectedResetSerial ? ` (${selectedResetSerial})` : ''} seront supprimés. Les autres pointeuses restent intactes.
+              </div>
+            )}
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14, fontSize: 13, color: colors.text }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <input
+                  type="checkbox"
+                  checked={resetIncludePresences}
+                  onChange={(e) => setResetIncludePresences(e.target.checked)}
+                />
+                <span>Effacer les présences calculées / justifications de test</span>
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <input
+                  type="checkbox"
+                  checked={resetIncludeLogs}
+                  onChange={(e) => setResetIncludeLogs(e.target.checked)}
+                />
+                <span>Effacer les rejets / empreintes inconnues de test</span>
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <input
+                  type="checkbox"
+                  checked={resetIncludeTasks}
+                  onChange={(e) => setResetIncludeTasks(e.target.checked)}
+                />
+                <span>Effacer les tâches locales de test enregistrées sur cet appareil</span>
+              </label>
+            </div>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+              Tapez REINITIALISER pour confirmer
+            </label>
+            <input
+              className="input"
+              placeholder="REINITIALISER"
+              value={resetConfirmText}
+              onChange={(e) => setResetConfirmText(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn"
+              style={{
+                backgroundColor:
+                  resetConfirmText.trim().toUpperCase() === 'REINITIALISER' &&
+                  (Boolean(resetTarget) || entPointeuses.length === 0)
+                    ? colors.danger
+                    : colors.secondary,
+              }}
+              onClick={handleResetPointages}
+              disabled={
+                resetConfirmText.trim().toUpperCase() !== 'REINITIALISER' ||
+                (!resetTarget && entPointeuses.length > 0) ||
+                saving
+              }
+            >
+              {saving ? <span className="spinner-sm" /> : 'Confirmer la remise à zéro'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setResetModalVisible(false)}
+              style={{
+                width: '100%',
+                padding: 14,
+                background: 'none',
+                border: 'none',
+                color: colors.textMuted,
+                fontSize: 16,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Annuler
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

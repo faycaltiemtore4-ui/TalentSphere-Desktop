@@ -1,0 +1,13 @@
+import client from '../../services/http/client';
+
+export const entreprisesApi = {
+  // GET /api/entreprises renvoie un tableau direct
+  list: async () => {
+    const { data } = await client.get('/api/entreprises');
+    return Array.isArray(data) ? data : [];
+  },
+  create: async (payload) => {
+    const { data } = await client.post('/api/entreprises', payload);
+    return data;
+  },
+};

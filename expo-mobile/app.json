@@ -1,0 +1,76 @@
+{
+  "expo": {
+    "name": "TalentSphere",
+    "slug": "TalentSphere-Mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/cceee708-e160-46d9-93a4-5bd37f419fa3"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.faycalapps.talentsphere",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSCameraUsageDescription": "Autoriser TalentSphere à utiliser l’appareil photo pour scanner les QR codes de pointage et d’inscription.",
+        "NSLocationWhenInUseUsageDescription": "Autoriser TalentSphere à accéder à votre position GPS afin de valider votre présence sur site."
+      }
+    },
+    "android": {
+      "package": "com.faycalapps.talentsphere",
+      "permissions": [
+        "CAMERA",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "POST_NOTIFICATIONS"
+      ],
+      "adaptiveIcon": {
+        "backgroundColor": "#F0F6FF",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-sharing",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Autoriser TalentSphere à utiliser l’appareil photo pour scanner les QR codes de pointage et d’inscription."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Autoriser TalentSphere à accéder à votre position GPS afin de valider votre présence sur site."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "attendance-alerts-v2",
+          "sounds": [
+            "./assets/attendance_alert.wav"
+          ]
+        }
+      ],
+      "expo-font",
+      "expo-status-bar"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "cceee708-e160-46d9-93a4-5bd37f419fa3"
+      }
+    },
+    "owner": "faycalapps-team"
+  }
+}
