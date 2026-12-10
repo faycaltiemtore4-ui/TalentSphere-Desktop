@@ -226,7 +226,9 @@ export default function AppNavigator() {
   }, []);
 
   const isEmployee = user?.role === ROLES.EMPLOYE;
-  const canEmployeeUseQr = isEmployee && isAllowed(ACCESS.moduleQrcode, ctx);
+  const hasExplicitQr = isAllowed(ACCESS.moduleQrcode, ctx);
+  const canEmployeeUseQr = isEmployee && hasExplicitQr;
+  const allowEmployeeQrFallback = isEmployee && (hasExplicitQr || (ctx.modules || []).length === 0);
 
   const visibleSpaces = useMemo(
     () =>
@@ -234,7 +236,7 @@ export default function AppNavigator() {
         .filter((sp) =>
           isEmployee
             ? ['accueil', 'presences', 'compte'].includes(sp.key) ||
-              (sp.key === 'mod_qrcode' && isAllowed(sp.rule, ctx))
+              (sp.key === 'mod_qrcode' && allowEmployeeQrFallback)
             : isAllowed(sp.rule, ctx)
         )
         .map((sp) => ({
@@ -253,7 +255,7 @@ export default function AppNavigator() {
               : isAllowed(t.rule, ctx)
           ),
         })),
-    [spaces, ctx, isEmployee]
+    [spaces, ctx, isEmployee, allowEmployeeQrFallback]
   );
 
   const [menuOpen, setMenuOpen] = useState(false);

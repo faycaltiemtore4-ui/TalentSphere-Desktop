@@ -1,6 +1,6 @@
 {
   "name": "talentsphere-mobile",
-  "version": "1.0.2",
+  "version": "1.0.1",
   "description": "Application bureau TalentSphere — gestion multi-entreprises, sites, modules et pointeuses biométriques.",
   "homepage": "https://github.com/faycaltiemtore4-ui/TalentSphere-Desktop",
   "author": "TalentSphere <faytiemtore20@gmail.com>",
@@ -42,6 +42,7 @@
     "eslint-plugin-react-hooks": "^5.1.0",
     "eslint-plugin-react-refresh": "^0.4.16",
     "globals": "^15.14.0",
-    "vite": "^6.0.5"
+    "vite": "^6.0.5",
+    "vite-plugin-pwa": "^2.0.0"
   }
 }

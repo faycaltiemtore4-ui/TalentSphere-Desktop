@@ -16,6 +16,7 @@ import Card from '../../../components/ui/Card';
 import Badge from '../../../components/ui/Badge';
 import SuperAdminDashboard from './SuperAdminDashboard';
 import { isTerminalOnline } from '../../../utils/terminalUtils';
+import { isMobilePhoneDevice } from '../../../utils/platform';
 import { colors } from '../../../theme/colors';
 import { spacing } from '../../../theme/spacing';
 
@@ -42,6 +43,7 @@ function isSameLocalDay(raw, todayStr) {
 function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0 }) {
   const ctx = useAuth();
   const { user, modules = [] } = ctx;
+  const canUsePhoneQrClockIn = isMobilePhoneDevice();
   const isEmployee = user.role === ROLES.EMPLOYE;
   const { portee, siteIds, entrepriseIds, selectedEntId, selectEntreprise } = useScope();
   const todayStr = getLocalTodayStr();
@@ -336,7 +338,8 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
       )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <Can rule={ACCESS.moduleQrcode}>
+        {canUsePhoneQrClockIn &&
+          (isAllowed(ACCESS.moduleQrcode, ctx) || (isEmployee && modules.length === 0)) && (
           <button
             type="button"
             onClick={() => onNavigateSpace?.('mod_qrcode', 'pointer')}
@@ -344,9 +347,9 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
             style={{ backgroundColor: '#0D9488' }}
           >
             <QrCode size={18} />
-            <span>Pointer avec QR Code & GPS</span>
+            <span>Pointer avec QR Code</span>
           </button>
-        </Can>
+        )}
 
         {!isEmployee && (
           <Can rule={ACCESS.genererBios}>

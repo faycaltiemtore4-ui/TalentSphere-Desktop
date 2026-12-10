@@ -33,8 +33,8 @@ const getSlides = () => [
       },
       {
         icon: 'qr-code-outline',
-        label: 'QR Code & GPS',
-        desc: 'Pointage mobile vérifié par géofence, avec file d’attente hors ligne.',
+        label: 'QR Code Mobile',
+        desc: 'Pointage mobile rapide par scan QR Code sur site, avec file d’attente hors ligne.',
       },
       {
         icon: 'card-outline',

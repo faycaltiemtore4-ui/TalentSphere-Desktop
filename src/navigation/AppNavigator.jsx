@@ -32,7 +32,9 @@ import { MODULE_REGISTRY } from '../modules/registry';
 import { ScopeProvider } from '../context/ScopeContext';
 import NotificationBannerHost from '../components/NotificationBannerHost';
 import LiveActivityMonitor from '../components/LiveActivityMonitor';
+import PWAInstallButton from '../components/PWAInstallButton';
 import { reopenRoleGuide } from '../utils/onboardingStorage';
+import { isMobilePhoneDevice } from '../utils/platform';
 
 import DashboardScreen from '../features/dashboard/screens/DashboardScreen';
 import EntreprisesScreen from '../screens/EntreprisesScreen';
@@ -76,6 +78,7 @@ const ICON_MAP = {
 export default function AppNavigator() {
   const ctx = useAuth();
   const { user } = ctx;
+  const canUsePhoneQrClockIn = isMobilePhoneDevice();
 
   const spaces = useMemo(() => {
     const modRuleByCode = {
@@ -211,7 +214,10 @@ export default function AppNavigator() {
   }, []);
 
   const isEmployee = user?.role === ROLES.EMPLOYE;
-  const canEmployeeUseQr = isEmployee && isAllowed(ACCESS.moduleQrcode, ctx);
+  const hasExplicitQr = isAllowed(ACCESS.moduleQrcode, ctx);
+  const canEmployeeUseQr = canUsePhoneQrClockIn && isEmployee && hasExplicitQr;
+  const allowEmployeeQrFallback =
+    canUsePhoneQrClockIn && isEmployee && (hasExplicitQr || (ctx.modules || []).length === 0);
 
   const visibleSpaces = useMemo(
     () =>
@@ -219,7 +225,7 @@ export default function AppNavigator() {
         .filter((s) =>
           isEmployee
             ? ['accueil', 'presences', 'compte'].includes(s.key) ||
-              (s.key === 'mod_qrcode' && isAllowed(s.rule, ctx))
+              (s.key === 'mod_qrcode' && allowEmployeeQrFallback)
             : isAllowed(s.rule, ctx)
         )
         .map((s) => ({
@@ -231,14 +237,17 @@ export default function AppNavigator() {
                 subtitle: 'Scanner le QR Code du site et enregistrer votre présence',
               }
             : {}),
-          visibleTabs: (s.tabs || []).filter((t) =>
-            isEmployee
+          visibleTabs: (s.tabs || []).filter((t) => {
+            if (!canUsePhoneQrClockIn && s.key === 'mod_qrcode' && t.key === 'pointer') {
+              return false;
+            }
+            return isEmployee
               ? (s.key !== 'presences' || ['presences', 'historique'].includes(t.key)) &&
-                isAllowed(t.rule, ctx)
-              : isAllowed(t.rule, ctx)
-          ),
+                  isAllowed(t.rule, ctx)
+              : isAllowed(t.rule, ctx);
+          }),
         })),
-    [spaces, ctx, isEmployee]
+    [spaces, ctx, isEmployee, allowEmployeeQrFallback, canUsePhoneQrClockIn]
   );
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -409,7 +418,7 @@ export default function AppNavigator() {
     if (currentSpaceKey === 'mod_qrcode') {
       return (
         <QrCodeModuleScreen
-          activeTab={currentTabKey || 'pointer'}
+          activeTab={currentTabKey || (canUsePhoneQrClockIn ? 'pointer' : 'sites_qr')}
           onNavigateAdmin={() => navigateSpace('admin', 'equipements')}
         />
       );
@@ -496,6 +505,7 @@ export default function AppNavigator() {
           <h1 className="top-header-title">{header.title}</h1>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <PWAInstallButton variant="compact" />
           {!isEmployee && (
             <button
               type="button"

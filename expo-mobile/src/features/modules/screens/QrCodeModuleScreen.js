@@ -13,7 +13,6 @@ import {
 } from 'react-native';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
-import * as Location from 'expo-location';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { Ionicons } from '@expo/vector-icons';
@@ -30,7 +29,6 @@ import QrCameraScannerModal from '../../../components/QrCameraScannerModal';
 import { generateQrMatrix } from '../../../utils/qrMatrix';
 import {
   getOrCreateDeviceId,
-  haversineDistanceMeters,
   buildSiteQrPayload,
   buildEmployeeEnrollQrPayload,
   parseQrPayload,
@@ -95,7 +93,6 @@ async function exportSitePosterPdfMobile({ entrepriseNom, site, payload }) {
   }
   const total = size + 8;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total} ${total}" width="280" height="280" shape-rendering="crispEdges"><rect width="${total}" height="${total}" fill="#fff"/>${rects.join('')}</svg>`;
-  const hasGps = site.latitude != null && site.longitude != null;
 
   const html = `
     <!DOCTYPE html>
@@ -120,8 +117,7 @@ async function exportSitePosterPdfMobile({ entrepriseNom, site, payload }) {
         <div class="site">${escapeHtml(site.nom || 'Site')}</div>
         ${site.adresse || site.ville ? `<div class="addr">${escapeHtml(site.adresse || site.ville)}</div>` : '<div class="addr"></div>'}
         <div class="box">${svg}</div>
-        <div class="hint">Scannez ce QR Code avec l’application TalentSphere (onglet Pointer)</div>
-        <div class="meta">${hasGps ? `Contrôle GPS actif — rayon autorisé : ${site.rayon_metres || 100} m` : 'Contrôle GPS non configuré sur ce site'}</div>
+        <div class="hint">Scannez ce QR Code avec l’application TalentSphere Mobile (onglet Pointer)</div>
         <div class="meta">Code secours : ${escapeHtml(payload)}</div>
       </body>
     </html>
@@ -195,10 +191,6 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerMode, setScannerMode] = useState('auto');
   const [showManualFallback, setShowManualFallback] = useState(false);
-  const [lat, setLat] = useState('');
-  const [lng, setLng] = useState('');
-  const [gpsAccuracy, setGpsAccuracy] = useState(null);
-  const [geoLoading, setGeoLoading] = useState(false);
   const [typePointage, setTypePointage] = useState('entree');
   const manualTypeRef = useRef(false);
   const [deviceId, setDeviceId] = useState('TSDEV-INIT');
@@ -297,14 +289,6 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
     sites.find((st) => String(st.id) === String((!isEnrollQr && parsedQr.site_id) || pointerSiteId)) ||
     scannedSiteFallback ||
     sites.find((st) => String(st.id) === String(pointerSiteId));
-
-  const distanceM =
-    matchedSite?.latitude != null && matchedSite?.longitude != null && lat !== '' && lng !== ''
-      ? haversineDistanceMeters(lat, lng, matchedSite.latitude, matchedSite.longitude)
-      : null;
-
-  const allowedRadius = Number(matchedSite?.rayon_metres || 100);
-  const isWithinZone = distanceM !== null && distanceM <= allowedRadius;
 
   const enrollMobileMutation = useMutation({
     mutationFn: ({ employeId, payload }) => employesApi.enrollMobile(employeId, payload),
@@ -477,52 +461,6 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
     },
   });
 
-  useEffect(() => {
-    if (activeTab !== 'pointer' || lat !== '' || lng !== '') return undefined;
-    let cancelled = false;
-    (async () => {
-      try {
-        const perm = await Location.getForegroundPermissionsAsync();
-        if (perm?.status !== 'granted') return;
-        const loc = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced,
-        });
-        if (cancelled) return;
-        setLat(String(Number(loc.coords.latitude.toFixed(6))));
-        setLng(String(Number(loc.coords.longitude.toFixed(6))));
-        setGpsAccuracy(loc.coords.accuracy ? Math.round(loc.coords.accuracy) : null);
-      } catch {
-        // silent pre-fetch failure
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [activeTab, lat, lng]);
-
-  const handleCaptureGps = useCallback(async () => {
-    setGeoLoading(true);
-    try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert('Permission requise', 'Autorisez la localisation GPS pour vérifier votre présence sur site.');
-        return null;
-      }
-      const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-      const nextLat = String(Number(loc.coords.latitude.toFixed(6)));
-      const nextLng = String(Number(loc.coords.longitude.toFixed(6)));
-      setLat(nextLat);
-      setLng(nextLng);
-      setGpsAccuracy(loc.coords.accuracy ? Math.round(loc.coords.accuracy) : null);
-      return { latitude: nextLat, longitude: nextLng };
-    } catch (err) {
-      Alert.alert('Erreur GPS', err?.message || 'Impossible de détecter la position GPS');
-      return null;
-    } finally {
-      setGeoLoading(false);
-    }
-  }, []);
-
   const handleQrScanned = useCallback(
     async (rawCode) => {
       setScannerOpen(false);
@@ -571,44 +509,12 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
               id: parsed.site_id,
               entreprise_id: parsed.entreprise_id || targetEntId || undefined,
               nom: `Site #${parsed.site_id}`,
-              latitude: null,
-              longitude: null,
             }
           : null);
-
-      let effLat = lat;
-      let effLng = lng;
-      if (effLat === '' || effLng === '') {
-        const pos = await handleCaptureGps();
-        if (pos) {
-          effLat = String(pos.latitude);
-          effLng = String(pos.longitude);
-        }
-      }
 
       if (!siteFound) {
         Alert.alert('QR Code non reconnu', 'Ce QR Code ne correspond à aucun site valide.');
         return;
-      }
-
-      if (effLat === '' || effLng === '') {
-        Alert.alert(
-          'GPS requis',
-          `QR scanné (${siteFound.nom}). Activez votre GPS puis appuyez sur Valider.`
-        );
-        return;
-      }
-
-      if (siteFound.latitude != null && siteFound.longitude != null) {
-        const dist = haversineDistanceMeters(effLat, effLng, siteFound.latitude, siteFound.longitude);
-        const maxR = Number(siteFound.rayon_metres || 100);
-        if (dist !== null && dist > maxR) {
-          Alert.alert(
-            'Hors périmètre',
-            `Vous êtes à ${dist}m du site (rayon autorisé : ${maxR}m).`
-          );
-          return;
-        }
       }
 
       clockMutation.mutate({
@@ -616,8 +522,6 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
         employe_id: resolvedEmployeId,
         qr_token: code,
         device_id: deviceId,
-        latitude: Number(effLat),
-        longitude: Number(effLng),
         type_pointage: typePointage,
       });
     },
@@ -625,9 +529,6 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
       clockMutation,
       deviceId,
       enrollMobileMutation,
-      handleCaptureGps,
-      lat,
-      lng,
       resolvedEmployeId,
       setSelectedSiteId,
       sites,
@@ -705,22 +606,11 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
     }
 
     if (!matchedSite) return Alert.alert('Erreur', 'Veuillez scanner le QR Code du site');
-    if (lat === '' || lng === '') {
-      return Alert.alert('Erreur', 'Coordonnées GPS requises pour vérifier votre présence sur site');
-    }
-    if (matchedSite.latitude != null && matchedSite.longitude != null && !isWithinZone) {
-      return Alert.alert(
-        'Hors périmètre',
-        `Vous êtes à ${distanceM}m du site (rayon autorisé : ${allowedRadius}m).`
-      );
-    }
     clockMutation.mutate({
       site_id: matchedSite.id,
       employe_id: resolvedEmployeId,
       qr_token: scannedQrValue.trim() || buildSiteQrPayload(matchedSite),
       device_id: deviceId,
-      latitude: Number(lat),
-      longitude: Number(lng),
       type_pointage: typePointage,
     });
   };
@@ -779,7 +669,6 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
           ) : (
             displayedSites.map((site) => {
               const payload = buildSiteQrPayload(site);
-              const hasGps = site.latitude != null && site.longitude != null;
               return (
                 <Card key={site.id}>
                   <View style={s.qrRow}>
@@ -788,16 +677,8 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
                       <Text style={s.title}>{site.nom}</Text>
                       <Text style={s.muted}>{site.adresse || site.ville || 'Site'}</Text>
                       <View style={{ marginTop: 6, alignSelf: 'flex-start' }}>
-                        <Badge
-                          label={hasGps ? `Géofence ${site.rayon_metres || 100}m` : 'GPS à configurer'}
-                          tone={hasGps ? 'success' : 'warning'}
-                        />
+                        <Badge label="QR Code actif" tone="success" />
                       </View>
-                      {!hasGps && (
-                        <Text style={{ fontSize: 11, color: colors.warningText, marginTop: 4 }}>
-                          Configurez le GPS dans Organisation &gt; Sites pour verrouiller sur zone.
-                        </Text>
-                      )}
                       <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
                         <TouchableOpacity
                           style={[s.copyBtn, { marginTop: 0, backgroundColor: colors.teal, borderColor: colors.teal }]}
@@ -848,7 +729,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
         <>
           <Card>
             <Text style={s.title}>
-              {isEmployee ? 'Pointer par QR Code' : 'Application Employé — Scan QR & GPS'}
+              {isEmployee ? 'Pointer par QR Code' : 'Application Employé — Pointage QR Code'}
             </Text>
             <Text style={[s.muted, { marginBottom: 12 }]}>
               Choisissez Entrée ou Sortie puis scannez directement le QR Code du site depuis l&apos;application.
@@ -905,61 +786,6 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
               ))}
             </View>
 
-            <View
-              style={{
-                flexDirection: 'row',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 8,
-                paddingHorizontal: 10,
-                paddingVertical: 8,
-                borderRadius: radius.md,
-                borderWidth: 1,
-                backgroundColor: lat !== '' && lng !== '' ? colors.successSoft : colors.background,
-                borderColor: lat !== '' && lng !== '' ? colors.successBorder : colors.border,
-                marginBottom: 12,
-              }}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, flex: 1, minWidth: 0 }}>
-                <Ionicons
-                  name="location-outline"
-                  size={14}
-                  color={lat !== '' && lng !== '' ? colors.successText : colors.textMuted}
-                />
-                <Text
-                  style={{
-                    fontSize: 12,
-                    fontWeight: '600',
-                    color: lat !== '' && lng !== '' ? colors.successText : colors.textMuted,
-                    flexShrink: 1,
-                  }}
-                >
-                  {lat !== '' && lng !== ''
-                    ? `Position GPS prête${gpsAccuracy !== null ? ` (±${gpsAccuracy}m)` : ''}`
-                    : 'GPS vérifié automatiquement au scan'}
-                </Text>
-              </View>
-              <TouchableOpacity
-                onPress={handleCaptureGps}
-                disabled={geoLoading}
-                style={{
-                  borderWidth: 1,
-                  borderColor: colors.teal,
-                  borderRadius: 6,
-                  paddingHorizontal: 8,
-                  paddingVertical: 4,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 4,
-                }}
-              >
-                <Ionicons name="navigate-outline" size={12} color={colors.teal} />
-                <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.teal }}>
-                  {geoLoading ? 'Localisation...' : lat !== '' ? 'Actualiser' : 'Détecter GPS'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-
             <TouchableOpacity
               style={[s.scanBtn, { backgroundColor: colors.teal, marginBottom: 8 }]}
               disabled={clockMutation.isPending || enrollMobileMutation.isPending}
@@ -1012,11 +838,6 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
               <View style={s.siteSelectedBanner}>
                 <Text style={s.siteSelectedText}>
                   Site détecté : {matchedSite.nom}
-                  {matchedSite.latitude != null && distanceM !== null
-                    ? isWithinZone
-                      ? ` (Sur site · ${distanceM}m)`
-                      : ` (Hors zone · ${distanceM}m > ${allowedRadius}m)`
-                    : ''}
                 </Text>
               </View>
             )}
@@ -1048,23 +869,6 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
                     ID appareil : {deviceId}
                   </Text>
                 </View>
-
-                <TextInput
-                  style={s.input}
-                  placeholder="Latitude GPS"
-                  placeholderTextColor={colors.textMuted}
-                  keyboardType="numeric"
-                  value={lat}
-                  onChangeText={setLat}
-                />
-                <TextInput
-                  style={s.input}
-                  placeholder="Longitude GPS"
-                  placeholderTextColor={colors.textMuted}
-                  keyboardType="numeric"
-                  value={lng}
-                  onChangeText={setLng}
-                />
 
                 {sites.length > 0 && (
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>

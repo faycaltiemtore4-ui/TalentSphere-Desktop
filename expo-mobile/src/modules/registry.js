@@ -16,7 +16,7 @@ export const MODULE_REGISTRY = [
     code: 'qrcode',
     label: 'QR Code & Mobile',
     shortLabel: 'QR Code',
-    description: 'Pointage mobile géolocalisé par QR Code de site et identifiant d’appareil.',
+    description: 'Pointage mobile par QR Code de site et identifiant d’appareil.',
     deviceTypes: ['qrcode_site', 'qrcode'],
     color: '#0D9488',
     tabs: [

@@ -2,6 +2,12 @@ const DEVICE_ID_KEY = 'talentsphere_device_uid';
 
 export function getOrCreateDeviceId() {
   try {
+    const hwId =
+      typeof window !== 'undefined' ? window.talentsphereDesktop?.getDeviceId?.() : null;
+    if (hwId) {
+      window.localStorage.setItem(DEVICE_ID_KEY, hwId);
+      return hwId;
+    }
     let uid = window.localStorage.getItem(DEVICE_ID_KEY);
     if (!uid) {
       const rand =

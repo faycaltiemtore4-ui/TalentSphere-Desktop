@@ -1,12 +1,37 @@
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform, NativeModules } from 'react-native';
 
 const DEVICE_ID_KEY = 'talentsphere_device_uid';
 let memoryDeviceId = null;
 
+async function readHardwareDeviceId() {
+  try {
+    const appMod = globalThis?.expo?.modules?.ExpoApplication || NativeModules?.ExpoApplication;
+    if (!appMod) return null;
+    if (Platform.OS === 'android') {
+      const aid =
+        typeof appMod.getAndroidId === 'function' ? await appMod.getAndroidId() : appMod.androidId;
+      if (aid && String(aid).trim()) return `AND-${String(aid).trim().toUpperCase()}`;
+    } else if (Platform.OS === 'ios' && typeof appMod.getIosIdForVendorAsync === 'function') {
+      const idfv = await appMod.getIosIdForVendorAsync();
+      if (idfv && String(idfv).trim()) return `IOS-${String(idfv).trim().toUpperCase()}`;
+    }
+  } catch {
+    // fallback to SecureStore below
+  }
+  return null;
+}
+
 export async function getOrCreateDeviceId() {
   if (memoryDeviceId) return memoryDeviceId;
   try {
+    const hwId = await readHardwareDeviceId();
+    if (hwId) {
+      memoryDeviceId = hwId;
+      await SecureStore.setItemAsync(DEVICE_ID_KEY, hwId).catch(() => {});
+      return hwId;
+    }
     let uid = await SecureStore.getItemAsync(DEVICE_ID_KEY);
     if (!uid) {
       uid = `TSDEV-${Date.now().toString(36).toUpperCase()}-${Math.random()

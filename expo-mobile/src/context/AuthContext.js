@@ -17,17 +17,110 @@ const EMPTY = {
   scope: EMPTY_SCOPE,
 };
 
+function normalizeRole(raw) {
+  const s = String(raw || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (s === 'employee' || s === 'employe') return 'employe';
+  if (s === 'super_admin' || s === 'superadmin') return 'superadmin';
+  if (s === 'administrateur' || s === 'admin') return 'admin';
+  return s || raw;
+}
+
+function normalizeModuleCode(item) {
+  if (!item) return null;
+  if (typeof item === 'object') {
+    if (item.active === false || item.actif === false || item.enabled === false) return null;
+    item = item.code || item.module || item.nom || item.name;
+  }
+  const s = String(item || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (!s) return null;
+  if (s === 'qr' || s === 'qr_code' || s === 'qr-code' || s === 'qrcode_site' || s.includes('qrcode')) {
+    return 'qrcode';
+  }
+  if (s === 'bio' || s.includes('biometrie')) return 'biometrie';
+  if (s.includes('rfid') || s.includes('badge')) return 'rfid';
+  return s;
+}
+
+function collectCodes(rawList, outSet) {
+  if (!Array.isArray(rawList)) return;
+  for (const item of rawList) {
+    const code = normalizeModuleCode(item);
+    if (code) outSet.add(code);
+  }
+}
+
+function extractModules(me) {
+  const set = new Set();
+  collectCodes(me?.modules, set);
+  collectCodes(me?.modules_actifs, set);
+  collectCodes(me?.entreprise?.modules_actifs, set);
+  collectCodes(me?.entreprise?.modules, set);
+  collectCodes(me?.user?.modules_actifs, set);
+  collectCodes(me?.user?.modules, set);
+  return Array.from(set);
+}
+
 // Transforme la réponse de GET /api/auth/me en état de l'application
-const toProfile = (me) => ({
-  user: me.user,
-  permissions: me.permissions || {},
-  modules: me.modules || [],
-  scope: {
-    portee: me.user?.portee || 'entreprise',
-    sites: me.sites_autorises || [],
-    entreprises: me.entreprises_confiees || [],
-  },
-});
+const toProfile = (me) => {
+  const rawUser = me?.user || {};
+  return {
+    user: {
+      ...rawUser,
+      role: normalizeRole(rawUser.role),
+    },
+    permissions: me?.permissions || {},
+    modules: extractModules(me),
+    scope: {
+      portee: rawUser.portee || 'entreprise',
+      sites: me?.sites_autorises || [],
+      entreprises: me?.entreprises_confiees || [],
+    },
+  };
+};
+
+async function enrichModulesIfMissing(profile) {
+  const role = profile?.user?.role;
+  const entId = profile?.user?.entreprise_id;
+  if (
+    !profile?.user ||
+    ['superadmin', 'technicien'].includes(role) ||
+    (profile.modules || []).length > 0 ||
+    !entId
+  ) {
+    return profile;
+  }
+
+  const found = new Set();
+  const checks = await Promise.allSettled([
+    client.get('/api/entreprises').then((r) => r.data),
+    client.get(`/api/entreprises/${entId}`).then((r) => r.data),
+    client.get('/api/pointeuses', { params: { entreprise_id: entId } }).then((r) => r.data),
+  ]);
+
+  const entList = checks[0].status === 'fulfilled' && Array.isArray(checks[0].value) ? checks[0].value : [];
+  const matchedEnt = entList.find((e) => String(e.id) === String(entId));
+  collectCodes(matchedEnt?.modules_actifs || matchedEnt?.modules, found);
+
+  const singleEnt = checks[1].status === 'fulfilled' ? checks[1].value : null;
+  collectCodes(singleEnt?.modules_actifs || singleEnt?.modules, found);
+
+  const devices = checks[2].status === 'fulfilled' && Array.isArray(checks[2].value) ? checks[2].value : [];
+  for (const dev of devices) {
+    const code = normalizeModuleCode(dev?.type_appareil || dev?.module);
+    if (code) found.add(code);
+  }
+
+  if (found.size === 0) return profile;
+  return { ...profile, modules: Array.from(found) };
+}
 
 export function AuthProvider({ children }) {
   const [state, setState] = useState(EMPTY);
@@ -68,7 +161,7 @@ export function AuthProvider({ children }) {
         }
         setAuthToken(token);
         try {
-          const profile = toProfile(await authApi.me());
+          const profile = await enrichModulesIfMissing(toProfile(await authApi.me()));
           await Promise.all([
             secureStore.setUser(profile.user),
             secureStore.setProfile?.(profile),
@@ -102,7 +195,7 @@ export function AuthProvider({ children }) {
     setAuthToken(token);
     await secureStore.setToken(token);
     try {
-      const profile = toProfile(await authApi.me());
+      const profile = await enrichModulesIfMissing(toProfile(await authApi.me()));
       await Promise.all([
         secureStore.setUser(profile.user),
         secureStore.setProfile?.(profile),
@@ -116,7 +209,7 @@ export function AuthProvider({ children }) {
 
   // À appeler après un changement de droits, de modules ou de portée
   const refreshProfile = useCallback(async () => {
-    const profile = toProfile(await authApi.me());
+    const profile = await enrichModulesIfMissing(toProfile(await authApi.me()));
     await Promise.all([
       secureStore.setUser(profile.user),
       secureStore.setProfile?.(profile),

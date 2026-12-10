@@ -31,6 +31,7 @@ import Card from '../../../components/ui/Card';
 import Badge from '../../../components/ui/Badge';
 import { colors } from '../../../theme/colors';
 import { spacing } from '../../../theme/spacing';
+import PWAInstallButton from '../../../components/PWAInstallButton';
 
 const PERM_LABELS = {
   [PERMISSIONS.CREER_SITES]: 'Créer des sites',
@@ -484,6 +485,8 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
           <ChevronRight size={18} color={colors.textMuted} />
         </button>
       )}
+
+      <PWAInstallButton variant="menu-row" />
 
       <button
         type="button"

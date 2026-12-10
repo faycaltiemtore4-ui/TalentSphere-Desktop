@@ -7,6 +7,7 @@ import {
   saveLastLoginIdentifier,
 } from '../../../utils/employeeAccount';
 import { colors } from '../../../theme/colors';
+import PWAInstallButton from '../../../components/PWAInstallButton';
 
 export default function LoginScreen({ onShowOnboarding }) {
   const { login } = useAuth();
@@ -188,6 +189,8 @@ export default function LoginScreen({ onShowOnboarding }) {
             Découvrir l&apos;application (guide première installation)
           </button>
         )}
+
+        <PWAInstallButton variant="card" />
       </div>
     </div>
   );

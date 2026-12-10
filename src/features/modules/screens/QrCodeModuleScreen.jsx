@@ -5,11 +5,7 @@ import jsPDF from 'jspdf';
 import {
   QrCode,
   Smartphone,
-  MapPin,
-  Navigation,
   Copy,
-  CheckCircle2,
-  AlertTriangle,
   Link2,
   Camera,
   ChevronDown,
@@ -32,8 +28,6 @@ import RealQrCode from '../../../components/ui/RealQrCode';
 import QrCameraScannerModal from '../../../components/QrCameraScannerModal';
 import {
   getOrCreateDeviceId,
-  getBrowserPosition,
-  haversineDistanceMeters,
   buildSiteQrPayload,
   buildEmployeeEnrollQrPayload,
   parseQrPayload,
@@ -47,6 +41,7 @@ import Card from '../../../components/ui/Card';
 import Badge from '../../../components/ui/Badge';
 import { Loading, EmptyState } from '../../../components/feedback/States';
 import { notify, markLocalEntityMutation } from '../../../utils/notifyBus';
+import { isMobilePhoneDevice } from '../../../utils/platform';
 import { colors } from '../../../theme/colors';
 
 function formatClockTime(raw) {
@@ -112,26 +107,15 @@ async function downloadSitePosterPdf({ entrepriseNom, site, payload }) {
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(12);
   doc.text(
-    'Scannez ce QR Code avec l’application TalentSphere (onglet Pointer)',
+    'Scannez ce QR Code avec l’application TalentSphere Mobile (onglet Pointer)',
     w / 2,
     206,
     { align: 'center' }
   );
 
-  const hasGps = site.latitude != null && site.longitude != null;
   doc.setTextColor(100, 116, 139);
-  doc.setFontSize(10);
-  doc.text(
-    hasGps
-      ? `Contrôle GPS actif — rayon autorisé : ${site.rayon_metres || 100} m`
-      : 'Contrôle GPS non configuré sur ce site',
-    w / 2,
-    214,
-    { align: 'center' }
-  );
-
   doc.setFontSize(9);
-  doc.text(`Code secours : ${payload}`, w / 2, 224, { align: 'center' });
+  doc.text(`Code secours : ${payload}`, w / 2, 218, { align: 'center' });
 
   const slug = String(site.nom || 'site')
     .toLowerCase()
@@ -143,6 +127,7 @@ async function downloadSitePosterPdf({ entrepriseNom, site, payload }) {
 export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateAdmin }) {
   const qc = useQueryClient();
   const { user } = useAuth();
+  const canUsePhoneQrClockIn = isMobilePhoneDevice();
   const isEmployee = user?.role === ROLES.EMPLOYE;
   const employeeSelfId = user?.employe_id ?? user?.employee_id ?? null;
   const isGlobal = [ROLES.SUPERADMIN, ROLES.TECHNICIEN].includes(user?.role);
@@ -164,10 +149,6 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerMode, setScannerMode] = useState('auto');
   const [showManualFallback, setShowManualFallback] = useState(false);
-  const [lat, setLat] = useState('');
-  const [lng, setLng] = useState('');
-  const [gpsAccuracy, setGpsAccuracy] = useState(null);
-  const [geoLoading, setGeoLoading] = useState(false);
   const [typePointage, setTypePointage] = useState('entree');
   const manualTypeRef = useRef(false);
   const [feedback, setFeedback] = useState(null);
@@ -262,14 +243,6 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
     sites.find((s) => String(s.id) === String((!isEnrollQr && parsedQr.site_id) || pointerSiteId)) ||
     scannedSiteFallback ||
     sites.find((s) => String(s.id) === String(pointerSiteId));
-
-  const distanceM =
-    matchedSite?.latitude != null && matchedSite?.longitude != null && lat !== '' && lng !== ''
-      ? haversineDistanceMeters(lat, lng, matchedSite.latitude, matchedSite.longitude)
-      : null;
-
-  const allowedRadius = Number(matchedSite?.rayon_metres || 100);
-  const isWithinZone = distanceM !== null && distanceM <= allowedRadius;
 
   const enrollMobileMutation = useMutation({
     mutationFn: ({ employeId, payload }) => employesApi.enrollMobile(employeId, payload),
@@ -459,49 +432,6 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
     },
   });
 
-  useEffect(() => {
-    if (activeTab !== 'pointer' || lat !== '' || lng !== '') return undefined;
-    let cancelled = false;
-    (async () => {
-      try {
-        let shouldAutoFetch = Boolean(
-          typeof window !== 'undefined' && window.talentsphereDesktop?.getNativePosition
-        );
-        if (!shouldAutoFetch && typeof navigator !== 'undefined' && navigator.permissions?.query) {
-          const perm = await navigator.permissions.query({ name: 'geolocation' });
-          shouldAutoFetch = perm?.state === 'granted';
-        }
-        if (!shouldAutoFetch) return;
-        const pos = await getBrowserPosition();
-        if (cancelled) return;
-        setLat(String(pos.latitude));
-        setLng(String(pos.longitude));
-        setGpsAccuracy(pos.accuracy || null);
-      } catch {
-        // silent pre-fetch failure
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [activeTab, lat, lng]);
-
-  const handleCaptureGps = useCallback(async () => {
-    setGeoLoading(true);
-    try {
-      const pos = await getBrowserPosition();
-      setLat(String(pos.latitude));
-      setLng(String(pos.longitude));
-      setGpsAccuracy(pos.accuracy || null);
-      return pos;
-    } catch (err) {
-      setFeedback({ type: 'error', message: err.message });
-      return null;
-    } finally {
-      setGeoLoading(false);
-    }
-  }, []);
-
   const handleQrScanned = useCallback(
     async (rawCode) => {
       setScannerOpen(false);
@@ -551,44 +481,12 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
               id: parsed.site_id,
               entreprise_id: parsed.entreprise_id || targetEntId || undefined,
               nom: `Site #${parsed.site_id}`,
-              latitude: null,
-              longitude: null,
             }
           : null);
-
-      let effLat = lat;
-      let effLng = lng;
-      if (effLat === '' || effLng === '') {
-        const pos = await handleCaptureGps();
-        if (pos) {
-          effLat = String(pos.latitude);
-          effLng = String(pos.longitude);
-        }
-      }
 
       if (!siteFound) {
         setFeedback({ type: 'error', message: 'QR Code de site non reconnu.' });
         return;
-      }
-
-      if (effLat === '' || effLng === '') {
-        setFeedback({
-          type: 'error',
-          message: `QR scanné (${siteFound.nom}). Activez votre GPS puis appuyez sur Valider.`,
-        });
-        return;
-      }
-
-      if (siteFound.latitude != null && siteFound.longitude != null) {
-        const dist = haversineDistanceMeters(effLat, effLng, siteFound.latitude, siteFound.longitude);
-        const maxR = Number(siteFound.rayon_metres || 100);
-        if (dist !== null && dist > maxR) {
-          setFeedback({
-            type: 'error',
-            message: `Hors périmètre : vous êtes à ${dist}m du site (rayon autorisé : ${maxR}m).`,
-          });
-          return;
-        }
       }
 
       clockMutation.mutate({
@@ -596,8 +494,6 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
         employe_id: resolvedEmployeId,
         qr_token: code,
         device_id: deviceId,
-        latitude: Number(effLat),
-        longitude: Number(effLng),
         type_pointage: typePointage,
       });
     },
@@ -605,9 +501,6 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
       clockMutation,
       deviceId,
       enrollMobileMutation,
-      handleCaptureGps,
-      lat,
-      lng,
       resolvedEmployeId,
       setSelectedSiteId,
       sites,
@@ -698,24 +591,11 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
       setFeedback({ type: 'error', message: 'Veuillez scanner le QR Code du site.' });
       return;
     }
-    if (lat === '' || lng === '') {
-      setFeedback({ type: 'error', message: 'Position GPS requise pour valider votre présence sur site.' });
-      return;
-    }
-    if (matchedSite.latitude != null && matchedSite.longitude != null && !isWithinZone) {
-      setFeedback({
-        type: 'error',
-        message: `Hors périmètre : vous êtes à ${distanceM}m du site (rayon autorisé : ${allowedRadius}m).`,
-      });
-      return;
-    }
     clockMutation.mutate({
       site_id: matchedSite.id,
       employe_id: resolvedEmployeId,
       qr_token: scannedQrValue.trim() || buildSiteQrPayload(matchedSite),
       device_id: deviceId,
-      latitude: Number(lat),
-      longitude: Number(lng),
       type_pointage: typePointage,
     });
   };
@@ -785,7 +665,6 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
           ) : (
             displayedSites.map((site) => {
               const payload = buildSiteQrPayload(site);
-              const hasGps = site.latitude != null && site.longitude != null;
               return (
                 <Card key={site.id} style={{ marginBottom: 12 }}>
                   <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -796,16 +675,8 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
                         {site.adresse || site.ville || 'Site'}
                       </div>
                       <div style={{ marginTop: 6 }}>
-                        <Badge
-                          label={hasGps ? `Géofence ${site.rayon_metres || 100}m` : 'GPS à configurer'}
-                          tone={hasGps ? 'success' : 'warning'}
-                        />
+                        <Badge label="QR Code actif" tone="success" />
                       </div>
-                      {!hasGps && (
-                        <div style={{ fontSize: 11.5, color: colors.warningText, marginTop: 6 }}>
-                          Ajoutez les coordonnées GPS dans Organisation &gt; Sites pour verrouiller le pointage sur place.
-                        </div>
-                      )}
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
                         <button
                           type="button"
@@ -869,13 +740,27 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
         />
       )}
 
-      {activeTab === 'pointer' && (
+      {activeTab === 'pointer' && !canUsePhoneQrClockIn && (
+        <Card>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+            <Smartphone size={18} color={colors.teal} />
+            <span style={{ fontSize: 16, fontWeight: 700, color: colors.text }}>
+              Pointage QR réservé au téléphone
+            </span>
+          </div>
+          <div style={{ fontSize: 13, color: colors.textMuted, lineHeight: '19px' }}>
+            Le scan et le pointage par QR Code s&apos;effectuent uniquement depuis un téléphone (iPhone ou Android). Depuis un ordinateur (Mac ou PC), utilisez les onglets <strong>QR Sites</strong>, <strong>Enrôlement Mobile</strong> et <strong>Pointages QR</strong>.
+          </div>
+        </Card>
+      )}
+
+      {activeTab === 'pointer' && canUsePhoneQrClockIn && (
         <>
           <Card>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
               <Smartphone size={18} color={colors.teal} />
               <span style={{ fontSize: 16, fontWeight: 700, color: colors.text }}>
-                {isEmployee ? 'Pointer par QR Code' : 'Application Employé — Scan QR & GPS'}
+                {isEmployee ? 'Pointer par QR Code' : 'Application Employé — Pointage QR Code'}
               </span>
             </div>
             <div style={{ fontSize: 12.5, color: colors.textMuted, marginBottom: 12 }}>
@@ -1041,59 +926,6 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
                 ))}
               </div>
 
-              {/* Statut GPS compact */}
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 8,
-                  padding: '8px 10px',
-                  borderRadius: 8,
-                  backgroundColor: lat !== '' && lng !== '' ? colors.successSoft : colors.background,
-                  border: `1px solid ${lat !== '' && lng !== '' ? colors.successBorder : colors.border}`,
-                  marginBottom: 12,
-                }}
-              >
-                <span
-                  style={{
-                    fontSize: 12,
-                    fontWeight: 600,
-                    color: lat !== '' && lng !== '' ? colors.successText : colors.textMuted,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 5,
-                  }}
-                >
-                  <MapPin size={13} />
-                  {lat !== '' && lng !== ''
-                    ? `Position GPS prête${gpsAccuracy !== null ? ` (±${gpsAccuracy}m)` : ''}`
-                    : 'GPS vérifié automatiquement au scan'}
-                </span>
-                <button
-                  type="button"
-                  onClick={handleCaptureGps}
-                  disabled={geoLoading}
-                  style={{
-                    background: 'none',
-                    border: `1px solid ${colors.teal}`,
-                    borderRadius: 6,
-                    padding: '4px 8px',
-                    fontSize: 11.5,
-                    fontWeight: 600,
-                    color: colors.teal,
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    flexShrink: 0,
-                  }}
-                >
-                  <Navigation size={12} />
-                  <span>{geoLoading ? 'Localisation...' : lat !== '' ? 'Actualiser' : 'Détecter GPS'}</span>
-                </button>
-              </div>
-
               {/* Boutons principaux de scan caméra */}
               <div style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
                 <button
@@ -1170,11 +1002,6 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
                   }}
                 >
                   <strong>Site détecté :</strong> {matchedSite.nom}
-                  {matchedSite.latitude != null && distanceM !== null && (
-                    <span style={{ marginLeft: 6, fontWeight: 600 }}>
-                      ({isWithinZone ? `Sur site · ${distanceM}m` : `Hors zone · ${distanceM}m > ${allowedRadius}m`})
-                    </span>
-                  )}
                 </div>
               )}
 
@@ -1226,26 +1053,6 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
                     }}
                   >
                     <strong>ID appareil :</strong> <code>{deviceId}</code>
-                  </div>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <input
-                      className="input"
-                      type="number"
-                      step="any"
-                      placeholder="Latitude"
-                      value={lat}
-                      onChange={(e) => setLat(e.target.value)}
-                      style={{ flex: 1 }}
-                    />
-                    <input
-                      className="input"
-                      type="number"
-                      step="any"
-                      placeholder="Longitude"
-                      value={lng}
-                      onChange={(e) => setLng(e.target.value)}
-                      style={{ flex: 1 }}
-                    />
                   </div>
                   {sites.length > 0 && (
                     <select
@@ -1414,6 +1221,7 @@ function EmployeeMobileEnrollSection({
   unlinkMutation,
   onCopy,
 }) {
+  const canUsePhoneQrClockIn = isMobilePhoneDevice();
   const [empSearch, setEmpSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('tous');
   const [selectedEmp, setSelectedEmp] = useState(null);
@@ -1576,29 +1384,31 @@ function EmployeeMobileEnrollSection({
                         <Copy size={12} />
                         <span>Copier code secours</span>
                       </button>
-                      <button
-                        type="button"
-                        className="btn"
-                        disabled={enrollMutation.isPending}
-                        style={{ width: 'auto', backgroundColor: colors.teal, padding: '6px 12px', fontSize: 12 }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          enrollMutation.mutate({
-                            employeId: emp.id,
-                            entrepriseId: targetEntId,
-                            matricule: emp.matricule,
-                            nom: [emp.prenom, emp.nom].filter(Boolean).join(' '),
-                            saveLocal: true,
-                            payload: {
-                              device_id: deviceId,
-                              qr_token: empQrPayload,
-                              entreprise_id: targetEntId || undefined,
-                            },
-                          });
-                        }}
-                      >
-                        {enrollMutation.isPending ? 'Inscription...' : 'Inscrire cet appareil (test)'}
-                      </button>
+                      {canUsePhoneQrClockIn ? (
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={enrollMutation.isPending}
+                          style={{ width: 'auto', backgroundColor: colors.teal, padding: '6px 12px', fontSize: 12 }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            enrollMutation.mutate({
+                              employeId: emp.id,
+                              entrepriseId: targetEntId,
+                              matricule: emp.matricule,
+                              nom: [emp.prenom, emp.nom].filter(Boolean).join(' '),
+                              saveLocal: true,
+                              payload: {
+                                device_id: deviceId,
+                                qr_token: empQrPayload,
+                                entreprise_id: targetEntId || undefined,
+                              },
+                            });
+                          }}
+                        >
+                          {enrollMutation.isPending ? 'Inscription...' : 'Inscrire cet appareil (test)'}
+                        </button>
+                      ) : null}
                       {isBound && (
                         confirmUnlinkEmpId === emp.id ? (
                           <div

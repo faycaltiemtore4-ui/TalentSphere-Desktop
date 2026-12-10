@@ -96,7 +96,7 @@ function buildGuideConfig(role, ctx, { onNavigateSpace, onInstallTerminal }) {
   }
 
   if (role === ROLES.EMPLOYE) {
-    const hasQr = isAllowed(ACCESS.moduleQrcode, ctx);
+    const hasQr = isAllowed(ACCESS.moduleQrcode, ctx) || (ctx.modules || []).length === 0;
     return {
       title: 'Guide de démarrage Employé',
       subtitle: 'Enregistrez vos pointages facilement et gérez votre accès personnel.',
@@ -112,7 +112,7 @@ function buildGuideConfig(role, ctx, { onNavigateSpace, onInstallTerminal }) {
         },
         {
           title: '2. Pointer sur site ou sur borne',
-          desc: 'Activez la localisation pour le QR Code, ou présentez votre badge/empreinte sur la borne.',
+          desc: 'Scannez le QR Code du site depuis votre téléphone, ou présentez votre badge/empreinte sur la borne.',
           actionLabel: hasQr ? 'Pointer (QR)' : null,
           onAction: () => onNavigateSpace?.('mod_qrcode', 'pointer'),
         },

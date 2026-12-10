@@ -68,6 +68,7 @@ export default function QrCameraScannerModal({
   const validateRef = useRef(validateCode);
   const resetTimerRef = useRef(null);
   const submitTimerRef = useRef(null);
+  const stallTimerRef = useRef(null);
   const scanTickRef = useRef(0);
 
   onScanRef.current = onScan;
@@ -88,6 +89,7 @@ export default function QrCameraScannerModal({
     if (!open) {
       if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
       if (submitTimerRef.current) clearTimeout(submitTimerRef.current);
+      if (stallTimerRef.current) clearTimeout(stallTimerRef.current);
       return undefined;
     }
 
@@ -228,6 +230,16 @@ export default function QrCameraScannerModal({
         }
         setStarting(false);
 
+        if (stallTimerRef.current) clearTimeout(stallTimerRef.current);
+        stallTimerRef.current = setTimeout(() => {
+          const v = videoRef.current;
+          if (active && v && (v.videoWidth === 0 || v.readyState < 2)) {
+            setCameraError(
+              "Le flux vidéo ne s'affiche pas. Vérifiez qu'aucune autre application n'utilise la caméra puis réessayez."
+            );
+          }
+        }, 4500);
+
         const detector =
           typeof window !== 'undefined' && 'BarcodeDetector' in window
             ? new window.BarcodeDetector({ formats: ['qr_code'] })
@@ -238,6 +250,11 @@ export default function QrCameraScannerModal({
           if (!active || scannedRef.current) return;
           const video = videoRef.current;
           if (video && video.readyState >= 2 && ts - lastTick > 90) {
+            if (video.paused) video.play().catch(() => {});
+            if (video.videoWidth > 0 && stallTimerRef.current) {
+              clearTimeout(stallTimerRef.current);
+              stallTimerRef.current = null;
+            }
             lastTick = ts;
             scanTickRef.current += 1;
             const tick = scanTickRef.current;
@@ -305,6 +322,7 @@ export default function QrCameraScannerModal({
       active = false;
       if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
       if (submitTimerRef.current) clearTimeout(submitTimerRef.current);
+      if (stallTimerRef.current) clearTimeout(stallTimerRef.current);
       stopStream();
     };
   }, [open, retryCount, selectedDeviceId]);
@@ -455,7 +473,7 @@ export default function QrCameraScannerModal({
             position: 'relative',
             width: '100%',
             aspectRatio: '4 / 3',
-            backgroundColor: '#0F172A',
+            backgroundColor: '#000000',
             borderRadius: 12,
             overflow: 'hidden',
             display: 'flex',
@@ -466,8 +484,10 @@ export default function QrCameraScannerModal({
         >
           <video
             ref={videoRef}
+            autoPlay
             playsInline
             muted
+            onLoadedMetadata={() => videoRef.current?.play().catch(() => {})}
             style={{
               width: '100%',
               height: '100%',

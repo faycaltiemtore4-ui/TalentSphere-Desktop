@@ -16,6 +16,7 @@ import {
   dismissRoleGuide,
   reopenRoleGuide,
 } from '../utils/onboardingStorage';
+import { isMobilePhoneDevice } from '../utils/platform';
 import Card from './ui/Card';
 import { colors } from '../theme/colors';
 
@@ -102,7 +103,10 @@ function buildGuideConfig(role, ctx, { onNavigateSpace, onInstallTerminal }) {
   }
 
   if (role === ROLES.EMPLOYE) {
-    const hasQr = isAllowed(ACCESS.moduleQrcode, ctx);
+    const canUsePhoneQrClockIn = isMobilePhoneDevice();
+    const hasQr =
+      canUsePhoneQrClockIn &&
+      (isAllowed(ACCESS.moduleQrcode, ctx) || (ctx.modules || []).length === 0);
     return {
       title: 'Guide de démarrage Employé',
       subtitle: 'Enregistrez vos pointages facilement et gérez votre accès personnel.',
@@ -112,13 +116,17 @@ function buildGuideConfig(role, ctx, { onNavigateSpace, onInstallTerminal }) {
       steps: [
         {
           title: '1. Associer votre téléphone (QR Code)',
-          desc: 'Si le module QR est actif, scannez le code d’enrôlement remis par les RH.',
+          desc: !canUsePhoneQrClockIn
+            ? 'Sur votre téléphone (application mobile ou navigateur smartphone), scannez le code d’enrôlement remis par les RH.'
+            : 'Si le module QR est actif, scannez le code d’enrôlement remis par les RH.',
           actionLabel: hasQr ? 'Ouvrir Pointer' : null,
           onAction: () => onNavigateSpace?.('mod_qrcode', 'pointer'),
         },
         {
           title: '2. Pointer sur site ou sur borne',
-          desc: 'Activez la localisation pour le QR Code, ou présentez votre badge/empreinte sur la borne.',
+          desc: !canUsePhoneQrClockIn
+            ? 'Le pointage QR Code s’effectue uniquement depuis un téléphone (Android ou iPhone).'
+            : 'Scannez le QR Code du site depuis votre téléphone, ou présentez votre badge/empreinte sur la borne.',
           actionLabel: hasQr ? 'Pointer (QR)' : null,
           onAction: () => onNavigateSpace?.('mod_qrcode', 'pointer'),
         },

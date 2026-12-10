@@ -312,12 +312,12 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
       )}
 
       <View style={{ gap: 10 }}>
-        <Can rule={ACCESS.moduleQrcode}>
+        {(isAllowed(ACCESS.moduleQrcode, ctx) || (isEmployee && modules.length === 0)) && (
           <Button
-            title="Pointer avec QR Code & GPS"
+            title="Pointer avec QR Code"
             onPress={() => onNavigateSpace?.('mod_qrcode', 'pointer')}
           />
-        </Can>
+        )}
         {!isEmployee && <Can rule={ACCESS.genererBios}>
           <Button
             title="Installer une pointeuse (Assistant BIOS)"

@@ -4,7 +4,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import reactRefresh from 'eslint-plugin-react-refresh';
 
 export default [
-  { ignores: ['dist', 'dist-desktop', 'expo-mobile', 'public', '.aistudio'] },
+  { ignores: ['dist', 'dev-dist', 'dist-desktop', 'expo-mobile', 'public', '.aistudio'] },
   {
     files: ['electron/**/*.{cjs,mjs}'],
     languageOptions: {
