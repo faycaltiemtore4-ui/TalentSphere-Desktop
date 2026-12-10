@@ -52,9 +52,10 @@ export function AuthProvider({ children }) {
 
     (async () => {
       try {
-        const [token, cachedUser] = await Promise.all([
+        const [token, cachedUser, cachedProfile] = await Promise.all([
           secureStore.getToken(),
           secureStore.getUser(),
+          secureStore.getProfile?.(),
         ]);
         if (!token) {
           setState({ ...EMPTY, isLoading: false });
@@ -63,7 +64,10 @@ export function AuthProvider({ children }) {
         setAuthToken(token);
         try {
           const profile = toProfile(await authApi.me());
-          await secureStore.setUser(profile.user);
+          await Promise.all([
+            secureStore.setUser(profile.user),
+            secureStore.setProfile?.(profile),
+          ]);
           setState({ isLoading: false, token, ...profile });
         } catch (err) {
           if (err.status === 401) return;
@@ -71,14 +75,14 @@ export function AuthProvider({ children }) {
             await logout();
             return;
           }
-          if (cachedUser) {
+          if (cachedProfile?.user || cachedUser) {
             setState({
               isLoading: false,
               token,
-              user: cachedUser,
-              permissions: {},
-              modules: [],
-              scope: EMPTY_SCOPE,
+              user: cachedProfile?.user || cachedUser,
+              permissions: cachedProfile?.permissions || {},
+              modules: cachedProfile?.modules || [],
+              scope: cachedProfile?.scope || EMPTY_SCOPE,
             });
           } else {
             await logout();
@@ -98,7 +102,10 @@ export function AuthProvider({ children }) {
       await secureStore.setToken(token);
       try {
         const profile = toProfile(await authApi.me());
-        await secureStore.setUser(profile.user);
+        await Promise.all([
+          secureStore.setUser(profile.user),
+          secureStore.setProfile?.(profile),
+        ]);
         setState({ isLoading: false, token, ...profile });
       } catch (err) {
         await logout();
@@ -110,7 +117,10 @@ export function AuthProvider({ children }) {
 
   const refreshProfile = useCallback(async () => {
     const profile = toProfile(await authApi.me());
-    await secureStore.setUser(profile.user);
+    await Promise.all([
+      secureStore.setUser(profile.user),
+      secureStore.setProfile?.(profile),
+    ]);
     setState((s) => ({ ...s, ...profile }));
   }, []);
 

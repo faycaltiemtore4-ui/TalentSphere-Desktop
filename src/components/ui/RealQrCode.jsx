@@ -6,7 +6,7 @@ export default function RealQrCode({ value, size = 148 }) {
   const { modules, count } = useMemo(() => {
     try {
       const qr = QRCode.create(String(value || 'TSQR'), {
-        errorCorrectionLevel: 'M',
+        errorCorrectionLevel: 'H',
       });
       return {
         modules: qr.modules,
@@ -19,7 +19,7 @@ export default function RealQrCode({ value, size = 148 }) {
 
   if (!modules || !count) return null;
 
-  const quiet = 2;
+  const quiet = 4;
   const total = count + quiet * 2;
 
   return (

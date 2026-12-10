@@ -112,6 +112,7 @@ export function parseQrPayload(raw) {
       entreprise_id: entreprise_id || null,
       employe_id: employe_id || null,
       matricule: matricule || null,
+      valid: Boolean(employe_id),
       raw: txt,
     };
   }
@@ -121,10 +122,14 @@ export function parseQrPayload(raw) {
       kind: 'clock',
       entreprise_id: entreprise_id || null,
       site_id: site_id || null,
+      valid: Boolean(site_id),
       raw: txt,
     };
   }
-  return { kind: 'clock', entreprise_id: null, site_id: txt || null, raw: txt };
+  if (/^\d+$/.test(txt)) {
+    return { kind: 'clock', entreprise_id: null, site_id: txt, valid: true, raw: txt };
+  }
+  return { kind: 'unknown', entreprise_id: null, site_id: null, valid: false, raw: txt };
 }
 
 const ENROLLED_EMP_KEY = 'talentsphere_enrolled_emp';

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import jsPDF from 'jspdf';
@@ -61,11 +61,23 @@ function formatClockTime(raw) {
   });
 }
 
+function isTodayClock(raw) {
+  if (!raw) return false;
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return false;
+  const now = new Date();
+  return (
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  );
+}
+
 async function downloadSitePosterPdf({ entrepriseNom, site, payload }) {
   const dataUrl = await QRCode.toDataURL(String(payload), {
-    width: 640,
-    margin: 2,
-    errorCorrectionLevel: 'M',
+    width: 720,
+    margin: 4,
+    errorCorrectionLevel: 'H',
   });
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const w = doc.internal.pageSize.getWidth();
@@ -157,6 +169,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
   const [gpsAccuracy, setGpsAccuracy] = useState(null);
   const [geoLoading, setGeoLoading] = useState(false);
   const [typePointage, setTypePointage] = useState('entree');
+  const manualTypeRef = useRef(false);
   const [feedback, setFeedback] = useState(null);
   const [confirmUnlinkLocal, setConfirmUnlinkLocal] = useState(false);
   const [deviceId] = useState(() => getOrCreateDeviceId());
@@ -181,7 +194,8 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
 
   const sitesQuery = useQuery({
     queryKey: ['qr-sites', targetEntId],
-    queryFn: () => pointeusesApi.sitesForEntreprise(targetEntId || undefined),
+    queryFn: () =>
+      pointeusesApi.sitesForEntreprise(targetEntId || undefined).catch(() => []),
     enabled: activeTab !== 'pointages',
   });
 
@@ -203,6 +217,21 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
     enabled: activeTab === 'pointer' && Boolean(targetEntId),
   });
 
+  useEffect(() => {
+    if (manualTypeRef.current) return;
+    const list = recentClocksQuery.data || [];
+    const todayLatest = list.find((pt) =>
+      isTodayClock(pt.date_heure || pt.horodatage || pt.date || pt.created_at)
+    );
+    if (!todayLatest) return;
+    const lastType = String(todayLatest.type_pointage || todayLatest.type || '').toLowerCase();
+    if (lastType === 'entree') {
+      setTypePointage('sortie');
+    } else if (lastType === 'sortie') {
+      setTypePointage('entree');
+    }
+  }, [recentClocksQuery.data]);
+
   const sites = useMemo(() => sitesQuery.data || [], [sitesQuery.data]);
 
   useEffect(() => {
@@ -218,8 +247,20 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
   const parsedQr = parseQrPayload(scannedQrValue);
   const isEnrollQr = parsedQr.kind === 'enroll';
 
+  const scannedSiteFallback =
+    !isEnrollQr && parsedQr.site_id
+      ? {
+          id: parsedQr.site_id,
+          entreprise_id: parsedQr.entreprise_id || targetEntId || undefined,
+          nom: `Site #${parsedQr.site_id}`,
+          latitude: null,
+          longitude: null,
+        }
+      : null;
+
   const matchedSite =
     sites.find((s) => String(s.id) === String((!isEnrollQr && parsedQr.site_id) || pointerSiteId)) ||
+    scannedSiteFallback ||
     sites.find((s) => String(s.id) === String(pointerSiteId));
 
   const distanceM =
@@ -418,6 +459,33 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
     },
   });
 
+  useEffect(() => {
+    if (activeTab !== 'pointer' || lat !== '' || lng !== '') return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        let shouldAutoFetch = Boolean(
+          typeof window !== 'undefined' && window.talentsphereDesktop?.getNativePosition
+        );
+        if (!shouldAutoFetch && typeof navigator !== 'undefined' && navigator.permissions?.query) {
+          const perm = await navigator.permissions.query({ name: 'geolocation' });
+          shouldAutoFetch = perm?.state === 'granted';
+        }
+        if (!shouldAutoFetch) return;
+        const pos = await getBrowserPosition();
+        if (cancelled) return;
+        setLat(String(pos.latitude));
+        setLng(String(pos.longitude));
+        setGpsAccuracy(pos.accuracy || null);
+      } catch {
+        // silent pre-fetch failure
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, lat, lng]);
+
   const handleCaptureGps = useCallback(async () => {
     setGeoLoading(true);
     try {
@@ -475,18 +543,97 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
         setPointerSiteId(String(parsed.site_id));
         setSelectedSiteId(String(parsed.site_id));
       }
-      if (lat === '' || lng === '') {
-        await handleCaptureGps();
+
+      const siteFound =
+        sites.find((s) => String(s.id) === String(parsed.site_id)) ||
+        (parsed.site_id
+          ? {
+              id: parsed.site_id,
+              entreprise_id: parsed.entreprise_id || targetEntId || undefined,
+              nom: `Site #${parsed.site_id}`,
+              latitude: null,
+              longitude: null,
+            }
+          : null);
+
+      let effLat = lat;
+      let effLng = lng;
+      if (effLat === '' || effLng === '') {
+        const pos = await handleCaptureGps();
+        if (pos) {
+          effLat = String(pos.latitude);
+          effLng = String(pos.longitude);
+        }
       }
-      const siteFound = sites.find((s) => String(s.id) === String(parsed.site_id));
-      setFeedback({
-        type: 'success',
-        message: siteFound
-          ? `QR Code scanné : ${siteFound.nom}. Choisissez Entrée ou Sortie pour valider.`
-          : 'QR Code de site scanné. Vérifiez le GPS puis validez.',
+
+      if (!siteFound) {
+        setFeedback({ type: 'error', message: 'QR Code de site non reconnu.' });
+        return;
+      }
+
+      if (effLat === '' || effLng === '') {
+        setFeedback({
+          type: 'error',
+          message: `QR scanné (${siteFound.nom}). Activez votre GPS puis appuyez sur Valider.`,
+        });
+        return;
+      }
+
+      if (siteFound.latitude != null && siteFound.longitude != null) {
+        const dist = haversineDistanceMeters(effLat, effLng, siteFound.latitude, siteFound.longitude);
+        const maxR = Number(siteFound.rayon_metres || 100);
+        if (dist !== null && dist > maxR) {
+          setFeedback({
+            type: 'error',
+            message: `Hors périmètre : vous êtes à ${dist}m du site (rayon autorisé : ${maxR}m).`,
+          });
+          return;
+        }
+      }
+
+      clockMutation.mutate({
+        site_id: siteFound.id,
+        employe_id: resolvedEmployeId,
+        qr_token: code,
+        device_id: deviceId,
+        latitude: Number(effLat),
+        longitude: Number(effLng),
+        type_pointage: typePointage,
       });
     },
-    [deviceId, enrollMobileMutation, handleCaptureGps, lat, lng, setSelectedSiteId, sites, targetEntId]
+    [
+      clockMutation,
+      deviceId,
+      enrollMobileMutation,
+      handleCaptureGps,
+      lat,
+      lng,
+      resolvedEmployeId,
+      setSelectedSiteId,
+      sites,
+      targetEntId,
+      typePointage,
+    ]
+  );
+
+  const validateScannedQr = useCallback(
+    (rawCode) => {
+      const parsed = parseQrPayload(rawCode);
+      if (!parsed.valid || parsed.kind === 'unknown') {
+        return "Ce QR Code n'est pas un QR TalentSphere valide.";
+      }
+      if (scannerMode === 'enroll' && parsed.kind !== 'enroll') {
+        return 'Visez votre QR Code personnel fourni par les RH.';
+      }
+      if (scannerMode === 'clock' && parsed.kind !== 'clock') {
+        return 'Visez le QR Code affiché sur le site.';
+      }
+      if (parsed.entreprise_id && targetEntId && String(parsed.entreprise_id) !== String(targetEntId)) {
+        return 'Ce QR Code appartient à une autre entreprise.';
+      }
+      return null;
+    },
+    [scannerMode, targetEntId]
   );
 
   if (activeTab === 'pointages') {
@@ -725,29 +872,14 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
       {activeTab === 'pointer' && (
         <>
           <Card>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
               <Smartphone size={18} color={colors.teal} />
               <span style={{ fontSize: 16, fontWeight: 700, color: colors.text }}>
-                Application Employé — Scan QR & GPS
+                {isEmployee ? 'Pointer par QR Code' : 'Application Employé — Scan QR & GPS'}
               </span>
             </div>
-
-            <div
-              style={{
-                backgroundColor: colors.background,
-                padding: 10,
-                borderRadius: 8,
-                marginBottom: 10,
-                fontSize: 12,
-                color: colors.textMuted,
-              }}
-            >
-              <div>
-                <strong>ID unique appareil :</strong> <code>{deviceId}</code>
-              </div>
-              <div style={{ marginTop: 4 }}>
-                Connexion HTTP directe (aucune session MQTT — consommation nulle).
-              </div>
+            <div style={{ fontSize: 12.5, color: colors.textMuted, marginBottom: 12 }}>
+              Choisissez Entrée ou Sortie puis scannez directement le QR Code du site depuis l&apos;application.
             </div>
 
             {enrolledInfo && !enrolledMatchesEnt ? (
@@ -780,7 +912,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     <Link2 size={15} />
                     <span>
-                      Téléphone inscrit :{' '}
+                      Appareil lié :{' '}
                       <strong>
                         {enrolledInfo.nom || `Employé #${enrolledInfo.employe_id}`}
                       </strong>
@@ -858,9 +990,9 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
                   fontSize: 12,
                 }}
               >
-                <strong>Session employé active :</strong>{' '}
+                <strong>Session employé :</strong>{' '}
                 {[user?.employe_prenom, user?.employe_nom].filter(Boolean).join(' ') || user?.email}.
-                Scannez le QR Code du site pour enregistrer votre pointage.
+                Appuyez ci-dessous pour scanner le QR Code affiché sur votre site.
               </div>
             ) : (
               <div
@@ -874,19 +1006,103 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
                   fontSize: 12,
                 }}
               >
-                <strong>Téléphone non inscrit :</strong> Scannez d&apos;abord votre QR Code personnel fourni par les RH pour lier cet appareil avant de pointer.
+                <strong>Appareil non inscrit :</strong> Scannez d&apos;abord votre QR Code personnel fourni par les RH pour lier cet appareil.
               </div>
             )}
 
-            {/* Boutons principaux de scan caméra */}
-            <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
-              {(!enrolledInfo || !enrolledMatchesEnt) && !isEmployee && (
+            <form onSubmit={handleSubmitPointer}>
+              {/* Choix Entrée / Sortie mis en avant avant le scan */}
+              <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+                {[
+                  ['entree', 'Entrée'],
+                  ['sortie', 'Sortie'],
+                ].map(([k, lbl]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => {
+                      manualTypeRef.current = true;
+                      setTypePointage(k);
+                    }}
+                    style={{
+                      flex: 1,
+                      padding: 11,
+                      borderRadius: 10,
+                      border: `1px solid ${typePointage === k ? colors.teal : colors.border}`,
+                      backgroundColor: typePointage === k ? colors.teal : colors.card,
+                      color: typePointage === k ? '#fff' : colors.text,
+                      fontWeight: 700,
+                      fontSize: 14,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+
+              {/* Statut GPS compact */}
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  backgroundColor: lat !== '' && lng !== '' ? colors.successSoft : colors.background,
+                  border: `1px solid ${lat !== '' && lng !== '' ? colors.successBorder : colors.border}`,
+                  marginBottom: 12,
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color: lat !== '' && lng !== '' ? colors.successText : colors.textMuted,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 5,
+                  }}
+                >
+                  <MapPin size={13} />
+                  {lat !== '' && lng !== ''
+                    ? `Position GPS prête${gpsAccuracy !== null ? ` (±${gpsAccuracy}m)` : ''}`
+                    : 'GPS vérifié automatiquement au scan'}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCaptureGps}
+                  disabled={geoLoading}
+                  style={{
+                    background: 'none',
+                    border: `1px solid ${colors.teal}`,
+                    borderRadius: 6,
+                    padding: '4px 8px',
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    color: colors.teal,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    flexShrink: 0,
+                  }}
+                >
+                  <Navigation size={12} />
+                  <span>{geoLoading ? 'Localisation...' : lat !== '' ? 'Actualiser' : 'Détecter GPS'}</span>
+                </button>
+              </div>
+
+              {/* Boutons principaux de scan caméra */}
+              <div style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   onClick={() => {
-                    setScannerMode('enroll');
+                    setScannerMode(enrolledInfo || isEmployee ? 'clock' : 'auto');
                     setScannerOpen(true);
                   }}
+                  disabled={clockMutation.isPending || enrollMobileMutation.isPending}
                   style={{
                     flex: 1,
                     minWidth: 200,
@@ -894,52 +1110,54 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
                     alignItems: 'center',
                     justifyContent: 'center',
                     gap: 8,
-                    padding: '13px 16px',
+                    padding: '14px 16px',
                     borderRadius: 10,
                     border: 'none',
-                    backgroundColor: colors.primary,
+                    backgroundColor: colors.teal,
                     color: '#fff',
-                    fontSize: 14,
+                    fontSize: 14.5,
                     fontWeight: 700,
                     cursor: 'pointer',
                   }}
                 >
                   <Camera size={18} />
-                  <span>Scanner mon QR d&apos;inscription</span>
+                  <span>
+                    {clockMutation.isPending
+                      ? 'Enregistrement en cours...'
+                      : `Scanner le QR du site (${typePointage === 'sortie' ? 'Sortie' : 'Entrée'})`}
+                  </span>
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setScannerMode(enrolledInfo ? 'clock' : 'auto');
-                  setScannerOpen(true);
-                }}
-                style={{
-                  flex: 1,
-                  minWidth: 200,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 8,
-                  padding: '13px 16px',
-                  borderRadius: 10,
-                  border: 'none',
-                  backgroundColor: colors.teal,
-                  color: '#fff',
-                  fontSize: 14,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                <Camera size={18} />
-                <span>
-                  {enrolledInfo ? 'Scanner le QR du site pour pointer' : 'Scanner un QR Code (Caméra)'}
-                </span>
-              </button>
-            </div>
+                {(!enrolledInfo || !enrolledMatchesEnt) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setScannerMode('enroll');
+                      setScannerOpen(true);
+                    }}
+                    style={{
+                      flex: isEmployee ? '0 1 auto' : 1,
+                      minWidth: 180,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 7,
+                      padding: '12px 14px',
+                      borderRadius: 10,
+                      border: `1px solid ${colors.primary}`,
+                      backgroundColor: isEmployee ? colors.card : colors.primary,
+                      color: isEmployee ? colors.primary : '#fff',
+                      fontSize: 13.5,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Link2 size={16} />
+                    <span>Lier mon appareil (QR RH)</span>
+                  </button>
+                )}
+              </div>
 
-            <form onSubmit={handleSubmitPointer}>
-              {matchedSite && !isEnrollQr && (
+              {matchedSite && !isEnrollQr && (scannedQrValue || showManualFallback) && (
                 <div
                   style={{
                     padding: 10,
@@ -951,155 +1169,35 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
                     color: colors.tealText,
                   }}
                 >
-                  <strong>Site sélectionné :</strong> {matchedSite.nom}
-                  {scannedQrValue && parsedQr.kind === 'clock' ? ' (QR scanné)' : ''}
-                </div>
-              )}
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                <span style={{ fontSize: 12, fontWeight: 700, color: colors.textMuted, display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <MapPin size={13} />
-                  Position GPS actuelle
-                  {gpsAccuracy !== null && (
-                    <span
-                      style={{
-                        marginLeft: 6,
-                        color: gpsAccuracy > 120 ? colors.warning : colors.successText,
-                        fontVariantNumeric: 'tabular-nums',
-                      }}
-                    >
-                      (±{gpsAccuracy}m)
+                  <strong>Site détecté :</strong> {matchedSite.nom}
+                  {matchedSite.latitude != null && distanceM !== null && (
+                    <span style={{ marginLeft: 6, fontWeight: 600 }}>
+                      ({isWithinZone ? `Sur site · ${distanceM}m` : `Hors zone · ${distanceM}m > ${allowedRadius}m`})
                     </span>
                   )}
-                </span>
-                <button
-                  type="button"
-                  onClick={handleCaptureGps}
-                  disabled={geoLoading}
-                  style={{
-                    background: 'none',
-                    border: `1px solid ${colors.teal}`,
-                    borderRadius: 6,
-                    padding: '4px 8px',
-                    fontSize: 12,
-                    fontWeight: 600,
-                    color: colors.teal,
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 4,
-                  }}
-                >
-                  <Navigation size={12} />
-                  <span>{geoLoading ? 'Localisation...' : 'Détecter GPS'}</span>
-                </button>
-              </div>
-
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input
-                  className="input"
-                  type="number"
-                  step="any"
-                  placeholder="Latitude"
-                  value={lat}
-                  onChange={(e) => setLat(e.target.value)}
-                  style={{ flex: 1 }}
-                />
-                <input
-                  className="input"
-                  type="number"
-                  step="any"
-                  placeholder="Longitude"
-                  value={lng}
-                  onChange={(e) => setLng(e.target.value)}
-                  style={{ flex: 1 }}
-                />
-              </div>
-
-              {matchedSite && (
-                <div
-                  style={{
-                    padding: 10,
-                    borderRadius: 8,
-                    marginBottom: 12,
-                    fontSize: 13,
-                    backgroundColor:
-                      matchedSite.latitude == null
-                        ? colors.warningSoft
-                        : distanceM === null
-                          ? colors.background
-                          : isWithinZone
-                            ? colors.successSoft
-                            : colors.dangerSoft,
-                    color:
-                      matchedSite.latitude == null
-                        ? colors.warningText
-                        : distanceM === null
-                          ? colors.textMuted
-                          : isWithinZone
-                            ? colors.successText
-                            : colors.dangerText,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                  }}
-                >
-                  {isWithinZone ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
-                  <span>
-                    {matchedSite.latitude == null
-                      ? 'Ce site n’a pas encore de coordonnées GPS configurées.'
-                      : distanceM === null
-                        ? `Rayon requis : ${allowedRadius}m — détectez votre position GPS.`
-                        : isWithinZone
-                          ? `Sur site (${distanceM}m / max ${allowedRadius}m) — pointage autorisé`
-                          : `Hors site (${distanceM}m > max ${allowedRadius}m)`}
-                  </span>
                 </div>
               )}
 
-              <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-                {[
-                  ['entree', 'Entrée'],
-                  ['sortie', 'Sortie'],
-                ].map(([k, lbl]) => (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => setTypePointage(k)}
-                    style={{
-                      flex: 1,
-                      padding: 10,
-                      borderRadius: 8,
-                      border: `1px solid ${typePointage === k ? colors.teal : colors.border}`,
-                      backgroundColor: typePointage === k ? colors.teal : colors.card,
-                      color: typePointage === k ? '#fff' : colors.text,
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {lbl}
-                  </button>
-                ))}
-              </div>
-
-              <button
-                type="submit"
-                className="btn"
-                style={{ backgroundColor: colors.teal }}
-                disabled={clockMutation.isPending || enrollMobileMutation.isPending}
-              >
-                {clockMutation.isPending || enrollMobileMutation.isPending ? (
-                  <span className="spinner-sm" />
-                ) : (
-                  `Valider le pointage (${typePointage})`
-                )}
-              </button>
+              {(Boolean(scannedQrValue) || showManualFallback) && (
+                <button
+                  type="submit"
+                  className="btn"
+                  style={{ backgroundColor: colors.primary, marginBottom: 6 }}
+                  disabled={clockMutation.isPending || enrollMobileMutation.isPending}
+                >
+                  {clockMutation.isPending || enrollMobileMutation.isPending ? (
+                    <span className="spinner-sm" />
+                  ) : (
+                    `Valider le pointage (${typePointage === 'sortie' ? 'Sortie' : 'Entrée'})`
+                  )}
+                </button>
+              )}
 
               <button
                 type="button"
                 onClick={() => setShowManualFallback((v) => !v)}
                 style={{
-                  marginTop: 12,
+                  marginTop: 8,
                   background: 'none',
                   border: 'none',
                   color: colors.textMuted,
@@ -1112,30 +1210,64 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
                 }}
               >
                 {showManualFallback ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                <span>Saisie manuelle de secours (si caméra indisponible)</span>
+                <span>Options avancées / saisie manuelle</span>
               </button>
 
               {showManualFallback && (
                 <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${colors.border}` }}>
-                  <select
-                    className="input"
-                    value={pointerSiteId}
-                    onChange={(e) => {
-                      const sid = e.target.value;
-                      setPointerSiteId(sid);
-                      setSelectedSiteId(sid);
-                      const found = sites.find((s) => String(s.id) === String(sid));
-                      if (found) setScannedQrValue(buildSiteQrPayload(found));
+                  <div
+                    style={{
+                      backgroundColor: colors.background,
+                      padding: 8,
+                      borderRadius: 8,
+                      marginBottom: 8,
+                      fontSize: 11.5,
+                      color: colors.textMuted,
                     }}
-                    style={{ marginBottom: 8 }}
                   >
-                    <option value="">Choisir le site...</option>
-                    {sites.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.nom}
-                      </option>
-                    ))}
-                  </select>
+                    <strong>ID appareil :</strong> <code>{deviceId}</code>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input
+                      className="input"
+                      type="number"
+                      step="any"
+                      placeholder="Latitude"
+                      value={lat}
+                      onChange={(e) => setLat(e.target.value)}
+                      style={{ flex: 1 }}
+                    />
+                    <input
+                      className="input"
+                      type="number"
+                      step="any"
+                      placeholder="Longitude"
+                      value={lng}
+                      onChange={(e) => setLng(e.target.value)}
+                      style={{ flex: 1 }}
+                    />
+                  </div>
+                  {sites.length > 0 && (
+                    <select
+                      className="input"
+                      value={pointerSiteId}
+                      onChange={(e) => {
+                        const sid = e.target.value;
+                        setPointerSiteId(sid);
+                        setSelectedSiteId(sid);
+                        const found = sites.find((s) => String(s.id) === String(sid));
+                        if (found) setScannedQrValue(buildSiteQrPayload(found));
+                      }}
+                      style={{ marginBottom: 8 }}
+                    >
+                      <option value="">Choisir le site...</option>
+                      {sites.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.nom}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   <div style={{ display: 'flex', gap: 8 }}>
                     <input
                       className="input"
@@ -1265,6 +1397,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
             ? "Visez le QR Code personnel généré sur l'écran des RH pour lier ce téléphone."
             : 'Visez le QR Code affiché sur le site pour enregistrer votre pointage.'
         }
+        validateCode={validateScannedQr}
         onScan={handleQrScanned}
         onClose={() => setScannerOpen(false)}
       />

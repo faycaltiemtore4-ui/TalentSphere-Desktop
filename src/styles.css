@@ -388,6 +388,25 @@ body,
   }
 }
 
+@keyframes qr-scan-line {
+  0%,
+  100% {
+    transform: translateY(10px);
+  }
+  50% {
+    transform: translateY(196px);
+  }
+}
+
+.qr-scan-laser {
+  height: 2px;
+  margin: 0 12px;
+  border-radius: 2px;
+  background: #2dd4bf;
+  box-shadow: 0 0 8px rgba(45, 212, 191, 0.85);
+  animation: qr-scan-line 2.4s ease-in-out infinite;
+}
+
 .toast-banner {
   padding: 12px 14px;
   border-radius: 10px;

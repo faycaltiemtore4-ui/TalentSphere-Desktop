@@ -225,43 +225,66 @@ export default function AppNavigator() {
     ];
   }, []);
 
+  const isEmployee = user?.role === ROLES.EMPLOYE;
+  const canEmployeeUseQr = isEmployee && isAllowed(ACCESS.moduleQrcode, ctx);
+
   const visibleSpaces = useMemo(
     () =>
       spaces
         .filter((sp) =>
-          user?.role === ROLES.EMPLOYE
+          isEmployee
             ? ['accueil', 'presences', 'compte'].includes(sp.key) ||
               (sp.key === 'mod_qrcode' && isAllowed(sp.rule, ctx))
             : isAllowed(sp.rule, ctx)
         )
         .map((sp) => ({
           ...sp,
+          ...(isEmployee && sp.key === 'mod_qrcode'
+            ? {
+                title: 'Pointer (QR Code)',
+                shortTitle: 'Pointer',
+                subtitle: 'Scanner le QR Code du site et enregistrer votre présence',
+              }
+            : {}),
           visibleTabs: (sp.tabs || []).filter((t) =>
-            user?.role === ROLES.EMPLOYE
+            isEmployee
               ? (sp.key !== 'presences' || ['presences', 'historique'].includes(t.key)) &&
                 isAllowed(t.rule, ctx)
               : isAllowed(t.rule, ctx)
           ),
         })),
-    [spaces, ctx, user?.role]
+    [spaces, ctx, isEmployee]
   );
 
   const [menuOpen, setMenuOpen] = useState(false);
-  const [activeSpaceKey, setActiveSpaceKey] = useState('accueil');
-  const [tabBySpace, setTabBySpace] = useState({});
+  const [activeSpaceKey, setActiveSpaceKey] = useState(() =>
+    canEmployeeUseQr ? 'mod_qrcode' : 'accueil'
+  );
+  const [tabBySpace, setTabBySpace] = useState(() =>
+    canEmployeeUseQr ? { mod_qrcode: 'pointer' } : {}
+  );
   const [entreprisesStack, setEntreprisesStack] = useState([{ screen: 'EntreprisesList', params: {} }]);
   const [bioStack, setBioStack] = useState([{ screen: 'PointeusesList', params: {} }]);
   const [compteNotifications, setCompteNotifications] = useState(false);
   const [headerNotifications, setHeaderNotifications] = useState(false);
   const [guideVersion, setGuideVersion] = useState(0);
+  const lastEmployeeLandingRef = React.useRef(null);
 
   useEffect(() => {
-    if (user?.role === ROLES.EMPLOYE) {
+    const landingSig = `${user?.id || ''}:${canEmployeeUseQr}`;
+    if (lastEmployeeLandingRef.current === landingSig) return;
+    lastEmployeeLandingRef.current = landingSig;
+    if (isEmployee) {
       setHeaderNotifications(false);
       setCompteNotifications(false);
-      setActiveSpaceKey('accueil');
+      if (canEmployeeUseQr) {
+        setActiveSpaceKey('mod_qrcode');
+        setTabBySpace((prev) => ({ ...prev, mod_qrcode: 'pointer' }));
+      } else {
+        setActiveSpaceKey('accueil');
+      }
     }
-  }, [user?.role]);
+  }, [user?.id, isEmployee, canEmployeeUseQr]);
 
   const currentSpace =
     visibleSpaces.find((sp) => sp.key === activeSpaceKey) || visibleSpaces[0];

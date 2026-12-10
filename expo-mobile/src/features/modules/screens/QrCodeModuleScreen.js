@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -68,6 +68,18 @@ function formatClockTime(raw) {
   });
 }
 
+function isTodayClock(raw) {
+  if (!raw) return false;
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return false;
+  const now = new Date();
+  return (
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  );
+}
+
 async function exportSitePosterPdfMobile({ entrepriseNom, site, payload }) {
   const matrix = generateQrMatrix(payload);
   const size = matrix ? matrix.length : 0;
@@ -76,12 +88,12 @@ async function exportSitePosterPdfMobile({ entrepriseNom, site, payload }) {
     for (let r = 0; r < size; r += 1) {
       for (let c = 0; c < size; c += 1) {
         if (matrix[r][c]) {
-          rects.push(`<rect x="${c + 2}" y="${r + 2}" width="1" height="1" fill="#111827"/>`);
+          rects.push(`<rect x="${c + 4}" y="${r + 4}" width="1" height="1" fill="#111827"/>`);
         }
       }
     }
   }
-  const total = size + 4;
+  const total = size + 8;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total} ${total}" width="280" height="280" shape-rendering="crispEdges"><rect width="${total}" height="${total}" fill="#fff"/>${rects.join('')}</svg>`;
   const hasGps = site.latitude != null && site.longitude != null;
 
@@ -133,10 +145,10 @@ async function exportSitePosterPdfMobile({ entrepriseNom, site, payload }) {
 function QrMatrixMobile({ value, targetSize = 132 }) {
   const matrix = useMemo(() => generateQrMatrix(value), [value]);
   if (!matrix || matrix.length === 0) return null;
-  const cellSize = Math.max(3, Math.floor(targetSize / (matrix.length + 4)));
+  const cellSize = Math.max(3, Math.floor(targetSize / (matrix.length + 8)));
 
   return (
-    <View style={[s.qrBox, { padding: cellSize * 2 }]}>
+    <View style={[s.qrBox, { padding: cellSize * 4 }]}>
       {matrix.map((row, ri) => (
         <View key={ri} style={{ flexDirection: 'row' }}>
           {row.map((on, ci) => (
@@ -188,6 +200,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
   const [gpsAccuracy, setGpsAccuracy] = useState(null);
   const [geoLoading, setGeoLoading] = useState(false);
   const [typePointage, setTypePointage] = useState('entree');
+  const manualTypeRef = useRef(false);
   const [deviceId, setDeviceId] = useState('TSDEV-INIT');
   const [enrolledInfo, setEnrolledInfo] = useState(null);
   const [offlineQueue, setOfflineQueue] = useState([]);
@@ -216,7 +229,8 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
 
   const sitesQuery = useQuery({
     queryKey: ['qr-sites', targetEntId],
-    queryFn: () => pointeusesApi.sitesForEntreprise(targetEntId || undefined),
+    queryFn: () =>
+      pointeusesApi.sitesForEntreprise(targetEntId || undefined).catch(() => []),
     enabled: activeTab !== 'pointages',
   });
 
@@ -238,6 +252,21 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
     enabled: activeTab === 'pointer' && Boolean(targetEntId),
   });
 
+  useEffect(() => {
+    if (manualTypeRef.current) return;
+    const list = recentClocksQuery.data || [];
+    const todayLatest = list.find((pt) =>
+      isTodayClock(pt.date_heure || pt.horodatage || pt.date || pt.created_at)
+    );
+    if (!todayLatest) return;
+    const lastType = String(todayLatest.type_pointage || todayLatest.type || '').toLowerCase();
+    if (lastType === 'entree') {
+      setTypePointage('sortie');
+    } else if (lastType === 'sortie') {
+      setTypePointage('entree');
+    }
+  }, [recentClocksQuery.data]);
+
   const sites = useMemo(() => sitesQuery.data || [], [sitesQuery.data]);
 
   useEffect(() => {
@@ -253,8 +282,20 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
   const parsedQr = parseQrPayload(scannedQrValue);
   const isEnrollQr = parsedQr.kind === 'enroll';
 
+  const scannedSiteFallback =
+    !isEnrollQr && parsedQr.site_id
+      ? {
+          id: parsedQr.site_id,
+          entreprise_id: parsedQr.entreprise_id || targetEntId || undefined,
+          nom: `Site #${parsedQr.site_id}`,
+          latitude: null,
+          longitude: null,
+        }
+      : null;
+
   const matchedSite =
     sites.find((st) => String(st.id) === String((!isEnrollQr && parsedQr.site_id) || pointerSiteId)) ||
+    scannedSiteFallback ||
     sites.find((st) => String(st.id) === String(pointerSiteId));
 
   const distanceM =
@@ -436,6 +477,29 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
     },
   });
 
+  useEffect(() => {
+    if (activeTab !== 'pointer' || lat !== '' || lng !== '') return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const perm = await Location.getForegroundPermissionsAsync();
+        if (perm?.status !== 'granted') return;
+        const loc = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        });
+        if (cancelled) return;
+        setLat(String(Number(loc.coords.latitude.toFixed(6))));
+        setLng(String(Number(loc.coords.longitude.toFixed(6))));
+        setGpsAccuracy(loc.coords.accuracy ? Math.round(loc.coords.accuracy) : null);
+      } catch {
+        // silent pre-fetch failure
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, lat, lng]);
+
   const handleCaptureGps = useCallback(async () => {
     setGeoLoading(true);
     try {
@@ -499,18 +563,97 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
         setPointerSiteId(String(parsed.site_id));
         setSelectedSiteId(String(parsed.site_id));
       }
-      if (lat === '' || lng === '') {
-        await handleCaptureGps();
+
+      const siteFound =
+        sites.find((st) => String(st.id) === String(parsed.site_id)) ||
+        (parsed.site_id
+          ? {
+              id: parsed.site_id,
+              entreprise_id: parsed.entreprise_id || targetEntId || undefined,
+              nom: `Site #${parsed.site_id}`,
+              latitude: null,
+              longitude: null,
+            }
+          : null);
+
+      let effLat = lat;
+      let effLng = lng;
+      if (effLat === '' || effLng === '') {
+        const pos = await handleCaptureGps();
+        if (pos) {
+          effLat = String(pos.latitude);
+          effLng = String(pos.longitude);
+        }
       }
-      const siteFound = sites.find((st) => String(st.id) === String(parsed.site_id));
-      Alert.alert(
-        'QR Code scanné',
-        siteFound
-          ? `Site détecté : ${siteFound.nom}. Choisissez Entrée ou Sortie et validez.`
-          : 'QR Code de site détecté. Vérifiez le GPS puis validez.'
-      );
+
+      if (!siteFound) {
+        Alert.alert('QR Code non reconnu', 'Ce QR Code ne correspond à aucun site valide.');
+        return;
+      }
+
+      if (effLat === '' || effLng === '') {
+        Alert.alert(
+          'GPS requis',
+          `QR scanné (${siteFound.nom}). Activez votre GPS puis appuyez sur Valider.`
+        );
+        return;
+      }
+
+      if (siteFound.latitude != null && siteFound.longitude != null) {
+        const dist = haversineDistanceMeters(effLat, effLng, siteFound.latitude, siteFound.longitude);
+        const maxR = Number(siteFound.rayon_metres || 100);
+        if (dist !== null && dist > maxR) {
+          Alert.alert(
+            'Hors périmètre',
+            `Vous êtes à ${dist}m du site (rayon autorisé : ${maxR}m).`
+          );
+          return;
+        }
+      }
+
+      clockMutation.mutate({
+        site_id: siteFound.id,
+        employe_id: resolvedEmployeId,
+        qr_token: code,
+        device_id: deviceId,
+        latitude: Number(effLat),
+        longitude: Number(effLng),
+        type_pointage: typePointage,
+      });
     },
-    [deviceId, enrollMobileMutation, handleCaptureGps, lat, lng, setSelectedSiteId, sites, targetEntId]
+    [
+      clockMutation,
+      deviceId,
+      enrollMobileMutation,
+      handleCaptureGps,
+      lat,
+      lng,
+      resolvedEmployeId,
+      setSelectedSiteId,
+      sites,
+      targetEntId,
+      typePointage,
+    ]
+  );
+
+  const validateScannedQr = useCallback(
+    (rawCode) => {
+      const parsed = parseQrPayload(rawCode);
+      if (!parsed.valid || parsed.kind === 'unknown') {
+        return "Ce QR Code n'est pas un QR TalentSphere valide.";
+      }
+      if (scannerMode === 'enroll' && parsed.kind !== 'enroll') {
+        return 'Visez votre QR Code personnel fourni par les RH.';
+      }
+      if (scannerMode === 'clock' && parsed.kind !== 'clock') {
+        return 'Visez le QR Code affiché sur le site.';
+      }
+      if (parsed.entreprise_id && targetEntId && String(parsed.entreprise_id) !== String(targetEntId)) {
+        return 'Ce QR Code appartient à une autre entreprise.';
+      }
+      return null;
+    },
+    [scannerMode, targetEntId]
   );
 
   if (activeTab === 'pointages') {
@@ -704,11 +847,12 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
       {activeTab === 'pointer' && (
         <>
           <Card>
-            <Text style={s.title}>Application Employé — Scan QR & GPS</Text>
-            <View style={s.deviceBox}>
-              <Text style={s.muted} selectable>ID unique appareil : {deviceId}</Text>
-              <Text style={s.muted}>Mode HTTP direct (0 minute MQTT consommée).</Text>
-            </View>
+            <Text style={s.title}>
+              {isEmployee ? 'Pointer par QR Code' : 'Application Employé — Scan QR & GPS'}
+            </Text>
+            <Text style={[s.muted, { marginBottom: 12 }]}>
+              Choisissez Entrée ou Sortie puis scannez directement le QR Code du site depuis l&apos;application.
+            </Text>
 
             {enrolledInfo && !enrolledMatchesEnt ? (
               <View style={[s.infoBox, { backgroundColor: colors.warningSoft, borderWidth: 1, borderColor: colors.warningBorder }]}>
@@ -719,7 +863,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
             ) : enrolledInfo ? (
               <View style={s.enrolledBanner}>
                 <Text style={s.enrolledText}>
-                  Téléphone inscrit : {enrolledInfo.nom || `Employé #${enrolledInfo.employe_id}`}
+                  Appareil lié : {enrolledInfo.nom || `Employé #${enrolledInfo.employe_id}`}
                   {enrolledInfo.matricule ? ` (${enrolledInfo.matricule})` : ''}
                 </Text>
                 <TouchableOpacity onPress={confirmUnlinkLocal}>
@@ -729,87 +873,13 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
             ) : isEmployee ? (
               <View style={[s.infoBox, { backgroundColor: colors.infoSoft, borderWidth: 1, borderColor: colors.infoBorder }]}>
                 <Text style={[s.infoText, { color: colors.infoText }]}>
-                  Session employé active : {[user?.employe_prenom, user?.employe_nom].filter(Boolean).join(' ') || user?.email}. Scannez le QR Code du site pour enregistrer votre pointage.
+                  Session employé : {[user?.employe_prenom, user?.employe_nom].filter(Boolean).join(' ') || user?.email}. Appuyez ci-dessous pour scanner le QR Code affiché sur votre site.
                 </Text>
               </View>
             ) : (
               <View style={[s.infoBox, { backgroundColor: colors.warningSoft, borderWidth: 1, borderColor: colors.warningBorder }]}>
                 <Text style={[s.infoText, { color: colors.warningText }]}>
-                  Téléphone non inscrit : scannez d&apos;abord votre QR Code personnel fourni par les RH avant de pointer.
-                </Text>
-              </View>
-            )}
-
-            {(!enrolledInfo || !enrolledMatchesEnt) && !isEmployee && (
-              <TouchableOpacity
-                style={[s.scanBtn, { backgroundColor: colors.primary, marginBottom: 8 }]}
-                onPress={() => {
-                  setScannerMode('enroll');
-                  setScannerOpen(true);
-                }}
-              >
-                <Ionicons name="camera" size={19} color="#fff" />
-                <Text style={s.scanBtnText}>Scanner mon QR d&apos;inscription</Text>
-              </TouchableOpacity>
-            )}
-
-            <TouchableOpacity
-              style={[s.scanBtn, { backgroundColor: colors.teal, marginBottom: 14 }]}
-              onPress={() => {
-                setScannerMode(enrolledInfo ? 'clock' : 'auto');
-                setScannerOpen(true);
-              }}
-            >
-              <Ionicons name="qr-code-outline" size={19} color="#fff" />
-              <Text style={s.scanBtnText}>
-                {enrolledInfo ? 'Scanner le QR du site pour pointer' : 'Scanner un QR Code (Caméra)'}
-              </Text>
-            </TouchableOpacity>
-
-            {matchedSite && !isEnrollQr && (
-              <View style={s.siteSelectedBanner}>
-                <Text style={s.siteSelectedText}>Site sélectionné : {matchedSite.nom}</Text>
-              </View>
-            )}
-
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-              <Text style={[s.label, { marginBottom: 0 }]}>
-                Position GPS{gpsAccuracy !== null ? ` (±${gpsAccuracy}m)` : ''}
-              </Text>
-              <TouchableOpacity onPress={handleCaptureGps} disabled={geoLoading}>
-                <Text style={{ fontSize: 12, fontWeight: '700', color: colors.teal }}>
-                  {geoLoading ? 'Localisation...' : 'Détecter mon GPS'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            <TextInput
-              style={s.input}
-              placeholder="Latitude GPS"
-              placeholderTextColor={colors.textMuted}
-              keyboardType="numeric"
-              value={lat}
-              onChangeText={setLat}
-            />
-            <TextInput
-              style={s.input}
-              placeholder="Longitude GPS"
-              placeholderTextColor={colors.textMuted}
-              keyboardType="numeric"
-              value={lng}
-              onChangeText={setLng}
-            />
-
-            {matchedSite && (
-              <View style={[s.geoAlert, isWithinZone ? s.geoOk : s.geoWarn]}>
-                <Text style={s.geoText}>
-                  {matchedSite.latitude == null
-                    ? 'Coordonnées GPS du site non configurées.'
-                    : distanceM === null
-                      ? `Rayon requis : ${allowedRadius}m`
-                      : isWithinZone
-                        ? `Sur site (${distanceM}m / max ${allowedRadius}m) — autorisé`
-                        : `Hors zone (${distanceM}m > max ${allowedRadius}m)`}
+                  Appareil non inscrit : scannez d&apos;abord votre QR Code personnel fourni par les RH pour lier cet appareil.
                 </Text>
               </View>
             )}
@@ -825,18 +895,139 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
                     s.typeBtn,
                     typePointage === k && { backgroundColor: colors.teal, borderColor: colors.teal },
                   ]}
-                  onPress={() => setTypePointage(k)}
+                  onPress={() => {
+                    manualTypeRef.current = true;
+                    setTypePointage(k);
+                  }}
                 >
                   <Text style={[s.typeText, typePointage === k && { color: '#fff' }]}>{lbl}</Text>
                 </TouchableOpacity>
               ))}
             </View>
 
-            <Button
-              title={`Valider le pointage (${typePointage})`}
-              loading={clockMutation.isPending || enrollMobileMutation.isPending}
-              onPress={handleSubmitPointer}
-            />
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 8,
+                paddingHorizontal: 10,
+                paddingVertical: 8,
+                borderRadius: radius.md,
+                borderWidth: 1,
+                backgroundColor: lat !== '' && lng !== '' ? colors.successSoft : colors.background,
+                borderColor: lat !== '' && lng !== '' ? colors.successBorder : colors.border,
+                marginBottom: 12,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, flex: 1, minWidth: 0 }}>
+                <Ionicons
+                  name="location-outline"
+                  size={14}
+                  color={lat !== '' && lng !== '' ? colors.successText : colors.textMuted}
+                />
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '600',
+                    color: lat !== '' && lng !== '' ? colors.successText : colors.textMuted,
+                    flexShrink: 1,
+                  }}
+                >
+                  {lat !== '' && lng !== ''
+                    ? `Position GPS prête${gpsAccuracy !== null ? ` (±${gpsAccuracy}m)` : ''}`
+                    : 'GPS vérifié automatiquement au scan'}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={handleCaptureGps}
+                disabled={geoLoading}
+                style={{
+                  borderWidth: 1,
+                  borderColor: colors.teal,
+                  borderRadius: 6,
+                  paddingHorizontal: 8,
+                  paddingVertical: 4,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+              >
+                <Ionicons name="navigate-outline" size={12} color={colors.teal} />
+                <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.teal }}>
+                  {geoLoading ? 'Localisation...' : lat !== '' ? 'Actualiser' : 'Détecter GPS'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <TouchableOpacity
+              style={[s.scanBtn, { backgroundColor: colors.teal, marginBottom: 8 }]}
+              disabled={clockMutation.isPending || enrollMobileMutation.isPending}
+              onPress={() => {
+                setScannerMode(enrolledInfo || isEmployee ? 'clock' : 'auto');
+                setScannerOpen(true);
+              }}
+            >
+              <Ionicons name="camera-outline" size={19} color="#fff" />
+              <Text style={s.scanBtnText}>
+                {clockMutation.isPending
+                  ? 'Enregistrement en cours...'
+                  : `Scanner le QR du site (${typePointage === 'sortie' ? 'Sortie' : 'Entrée'})`}
+              </Text>
+            </TouchableOpacity>
+
+            {(!enrolledInfo || !enrolledMatchesEnt) && (
+              <TouchableOpacity
+                style={[
+                  s.scanBtn,
+                  {
+                    backgroundColor: isEmployee ? colors.card : colors.primary,
+                    borderWidth: 1,
+                    borderColor: colors.primary,
+                    marginBottom: 10,
+                  },
+                ]}
+                onPress={() => {
+                  setScannerMode('enroll');
+                  setScannerOpen(true);
+                }}
+              >
+                <Ionicons
+                  name="link-outline"
+                  size={18}
+                  color={isEmployee ? colors.primary : '#fff'}
+                />
+                <Text
+                  style={[
+                    s.scanBtnText,
+                    { color: isEmployee ? colors.primary : '#fff', fontSize: 13.5 },
+                  ]}
+                >
+                  Lier mon appareil (QR RH)
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            {matchedSite && !isEnrollQr && (Boolean(scannedQrValue) || showManualFallback) && (
+              <View style={s.siteSelectedBanner}>
+                <Text style={s.siteSelectedText}>
+                  Site détecté : {matchedSite.nom}
+                  {matchedSite.latitude != null && distanceM !== null
+                    ? isWithinZone
+                      ? ` (Sur site · ${distanceM}m)`
+                      : ` (Hors zone · ${distanceM}m > ${allowedRadius}m)`
+                    : ''}
+                </Text>
+              </View>
+            )}
+
+            {(Boolean(scannedQrValue) || showManualFallback) && (
+              <Button
+                title={`Valider le pointage (${typePointage === 'sortie' ? 'Sortie' : 'Entrée'})`}
+                loading={clockMutation.isPending || enrollMobileMutation.isPending}
+                onPress={handleSubmitPointer}
+              />
+            )}
 
             <TouchableOpacity
               style={{ marginTop: 12, flexDirection: 'row', alignItems: 'center', gap: 4 }}
@@ -847,36 +1038,77 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
                 size={14}
                 color={colors.textMuted}
               />
-              <Text style={s.muted}>Saisie manuelle de secours</Text>
+              <Text style={s.muted}>Options avancées / saisie manuelle</Text>
             </TouchableOpacity>
 
             {showManualFallback && (
-              <View style={{ marginTop: 10 }}>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
-                  {sites.map((site) => {
-                    const active = String(pointerSiteId) === String(site.id);
-                    return (
-                      <TouchableOpacity
-                        key={site.id}
-                        style={[s.chip, active && s.chipActive]}
-                        onPress={() => {
-                          setPointerSiteId(String(site.id));
-                          setSelectedSiteId(String(site.id));
-                          setScannedQrValue(buildSiteQrPayload(site));
-                        }}
-                      >
-                        <Text style={[s.chipText, active && s.chipTextActive]}>{site.nom}</Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </ScrollView>
+              <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.border }}>
+                <View style={s.deviceBox}>
+                  <Text style={s.muted} selectable>
+                    ID appareil : {deviceId}
+                  </Text>
+                </View>
+
                 <TextInput
                   style={s.input}
-                  placeholder="Coller code QR (TSEMP|... ou TSQR|...)"
+                  placeholder="Latitude GPS"
                   placeholderTextColor={colors.textMuted}
-                  value={scannedQrValue}
-                  onChangeText={setScannedQrValue}
+                  keyboardType="numeric"
+                  value={lat}
+                  onChangeText={setLat}
                 />
+                <TextInput
+                  style={s.input}
+                  placeholder="Longitude GPS"
+                  placeholderTextColor={colors.textMuted}
+                  keyboardType="numeric"
+                  value={lng}
+                  onChangeText={setLng}
+                />
+
+                {sites.length > 0 && (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
+                    {sites.map((site) => {
+                      const active = String(pointerSiteId) === String(site.id);
+                      return (
+                        <TouchableOpacity
+                          key={site.id}
+                          style={[s.chip, active && s.chipActive]}
+                          onPress={() => {
+                            setPointerSiteId(String(site.id));
+                            setSelectedSiteId(String(site.id));
+                            setScannedQrValue(buildSiteQrPayload(site));
+                          }}
+                        >
+                          <Text style={[s.chipText, active && s.chipTextActive]}>{site.nom}</Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                )}
+
+                <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                  <TextInput
+                    style={[s.input, { flex: 1, marginBottom: 0 }]}
+                    placeholder="Coller code QR (TSEMP|... ou TSQR|...)"
+                    placeholderTextColor={colors.textMuted}
+                    value={scannedQrValue}
+                    onChangeText={setScannedQrValue}
+                  />
+                  {isEnrollQr && (
+                    <TouchableOpacity
+                      style={{
+                        backgroundColor: colors.info,
+                        paddingHorizontal: 14,
+                        paddingVertical: 12,
+                        borderRadius: radius.md,
+                      }}
+                      onPress={() => handleQrScanned(scannedQrValue)}
+                    >
+                      <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13 }}>Inscrire</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
               </View>
             )}
           </Card>
@@ -969,6 +1201,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
             ? "Visez votre QR Code personnel sur l'écran RH pour lier ce smartphone."
             : 'Visez le QR Code du site pour enregistrer votre pointage.'
         }
+        validateCode={validateScannedQr}
         onScan={handleQrScanned}
         onClose={() => setScannerOpen(false)}
       />

@@ -57,7 +57,11 @@ export function AuthProvider({ children }) {
 
     (async () => {
       try {
-        const [token, cachedUser] = await Promise.all([secureStore.getToken(), secureStore.getUser()]);
+        const [token, cachedUser, cachedProfile] = await Promise.all([
+          secureStore.getToken(),
+          secureStore.getUser(),
+          secureStore.getProfile?.(),
+        ]);
         if (!token) {
           setState({ ...EMPTY, isLoading: false });
           return;
@@ -65,14 +69,24 @@ export function AuthProvider({ children }) {
         setAuthToken(token);
         try {
           const profile = toProfile(await authApi.me());
-          await secureStore.setUser(profile.user);
+          await Promise.all([
+            secureStore.setUser(profile.user),
+            secureStore.setProfile?.(profile),
+          ]);
           setState({ isLoading: false, token, ...profile });
         } catch (err) {
           if (err.status === 401) return; // l'intercepteur a déjà déconnecté
           if (err.status === 403) { await logout(); return; } // compte désactivé
-          // Problème réseau : on garde la session avec l'utilisateur en cache
-          if (cachedUser) {
-            setState({ isLoading: false, token, user: cachedUser, permissions: {}, modules: [], scope: EMPTY_SCOPE });
+          // Problème réseau : on garde la session avec le profil en cache
+          if (cachedProfile?.user || cachedUser) {
+            setState({
+              isLoading: false,
+              token,
+              user: cachedProfile?.user || cachedUser,
+              permissions: cachedProfile?.permissions || {},
+              modules: cachedProfile?.modules || [],
+              scope: cachedProfile?.scope || EMPTY_SCOPE,
+            });
           } else {
             await logout();
           }
@@ -89,7 +103,10 @@ export function AuthProvider({ children }) {
     await secureStore.setToken(token);
     try {
       const profile = toProfile(await authApi.me());
-      await secureStore.setUser(profile.user);
+      await Promise.all([
+        secureStore.setUser(profile.user),
+        secureStore.setProfile?.(profile),
+      ]);
       setState({ isLoading: false, token, ...profile });
     } catch (err) {
       await logout(); // pas de profil exploitable : on n'ouvre pas la session
@@ -100,7 +117,10 @@ export function AuthProvider({ children }) {
   // À appeler après un changement de droits, de modules ou de portée
   const refreshProfile = useCallback(async () => {
     const profile = toProfile(await authApi.me());
-    await secureStore.setUser(profile.user);
+    await Promise.all([
+      secureStore.setUser(profile.user),
+      secureStore.setProfile?.(profile),
+    ]);
     setState((s) => ({ ...s, ...profile }));
   }, []);
 

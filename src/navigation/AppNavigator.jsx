@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Home,
   Building2,
@@ -211,6 +211,7 @@ export default function AppNavigator() {
   }, []);
 
   const isEmployee = user?.role === ROLES.EMPLOYE;
+  const canEmployeeUseQr = isEmployee && isAllowed(ACCESS.moduleQrcode, ctx);
 
   const visibleSpaces = useMemo(
     () =>
@@ -223,6 +224,13 @@ export default function AppNavigator() {
         )
         .map((s) => ({
           ...s,
+          ...(isEmployee && s.key === 'mod_qrcode'
+            ? {
+                title: 'Pointer (QR Code)',
+                shortTitle: 'Pointer',
+                subtitle: 'Scanner le QR Code du site et enregistrer votre présence',
+              }
+            : {}),
           visibleTabs: (s.tabs || []).filter((t) =>
             isEmployee
               ? (s.key !== 'presences' || ['presences', 'historique'].includes(t.key)) &&
@@ -234,8 +242,24 @@ export default function AppNavigator() {
   );
 
   const [menuOpen, setMenuOpen] = useState(false);
-  const [activeSpaceKey, setActiveSpaceKey] = useState('accueil');
-  const [tabBySpace, setTabBySpace] = useState({});
+  const [activeSpaceKey, setActiveSpaceKey] = useState(() =>
+    canEmployeeUseQr ? 'mod_qrcode' : 'accueil'
+  );
+  const [tabBySpace, setTabBySpace] = useState(() =>
+    canEmployeeUseQr ? { mod_qrcode: 'pointer' } : {}
+  );
+  const lastEmployeeLandingRef = useRef(null);
+  useEffect(() => {
+    const landingSig = `${user?.id || ''}:${canEmployeeUseQr}`;
+    if (lastEmployeeLandingRef.current === landingSig) return;
+    lastEmployeeLandingRef.current = landingSig;
+    if (canEmployeeUseQr) {
+      setActiveSpaceKey('mod_qrcode');
+      setTabBySpace((prev) => ({ ...prev, mod_qrcode: 'pointer' }));
+    } else if (isEmployee) {
+      setActiveSpaceKey('accueil');
+    }
+  }, [user?.id, isEmployee, canEmployeeUseQr]);
   const [entreprisesStack, setEntreprisesStack] = useState([{ screen: 'EntreprisesList', params: {} }]);
   const [bioStack, setBioStack] = useState([{ screen: 'PointeusesList', params: {} }]);
   const [compteNotifications, setCompteNotifications] = useState(false);
