@@ -16,6 +16,7 @@ import {
   Compass,
   Sun,
   Moon,
+  FileCheck2,
 } from 'lucide-react';
 import { useAuth } from '../../../hooks/useAuth';
 import { useTheme } from '../../../context/ThemeContext';
@@ -32,6 +33,8 @@ import Badge from '../../../components/ui/Badge';
 import { colors } from '../../../theme/colors';
 import { spacing } from '../../../theme/spacing';
 import PWAInstallButton from '../../../components/PWAInstallButton';
+import EmployeeConsentModal from '../../../components/EmployeeConsentModal';
+import { getLocalEmployeeConsent, fetchEmployeeConsent } from '../../../utils/complianceStore';
 
 const PERM_LABELS = {
   [PERMISSIONS.CREER_SITES]: 'Créer des sites',
@@ -76,6 +79,15 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
   const [refreshingProfile, setRefreshingProfile] = useState(false);
   const [clearingCache, setClearingCache] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const [consentOpen, setConsentOpen] = useState(false);
+  const [consentRecord, setConsentRecord] = useState(() => (employeeSelf ? getLocalEmployeeConsent(user) : null));
+
+  React.useEffect(() => {
+    if (!employeeSelf) return;
+    fetchEmployeeConsent(user).then((res) => {
+      if (res) setConsentRecord(res);
+    });
+  }, [employeeSelf, user]);
 
   const entreprises = useEntreprises();
   const sitesQuery = useQuery({
@@ -488,6 +500,43 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
 
       <PWAInstallButton variant="menu-row" />
 
+      {employeeSelf && (
+        <button
+          type="button"
+          onClick={() => setConsentOpen(true)}
+          className="card"
+          style={{
+            width: '100%',
+            border: 'none',
+            textAlign: 'left',
+            cursor: 'pointer',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: 10,
+            gap: 10,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <FileCheck2 size={18} color={consentRecord ? colors.success : colors.warning} />
+            <div>
+              <div style={{ fontSize: 15, fontWeight: 600, color: colors.text }}>
+                Consentement & Signature électronique
+              </div>
+              <div style={{ fontSize: 12, color: colors.textMuted }}>
+                {consentRecord?.signed_at
+                  ? `Signé le ${new Date(consentRecord.signed_at).toLocaleDateString('fr-FR')}`
+                  : 'À lire et signer électroniquement'}
+              </div>
+            </div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Badge label={consentRecord ? 'Signé' : 'À signer'} tone={consentRecord ? 'success' : 'warning'} />
+            <ChevronRight size={18} color={colors.textMuted} />
+          </div>
+        </button>
+      )}
+
       <button
         type="button"
         onClick={() => {
@@ -759,6 +808,16 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
           </div>
         </div>
       )}
+      <EmployeeConsentModal
+        visible={consentOpen}
+        user={user}
+        entLabel={entLabel}
+        onClose={() => setConsentOpen(false)}
+        onSigned={(saved) => {
+          setConsentRecord(saved);
+          setFeedback({ type: 'success', message: 'Votre consentement électronique a bien été signé.' });
+        }}
+      />
     </div>
   );
 }

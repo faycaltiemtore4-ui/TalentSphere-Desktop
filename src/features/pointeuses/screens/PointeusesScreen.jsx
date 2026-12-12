@@ -14,6 +14,7 @@ import {
   ArrowRightLeft,
   Fingerprint,
   Copy,
+  ClipboardCheck,
 } from 'lucide-react';
 import { pointeusesApi } from '../api';
 import { employesApi } from '../../employes/api';
@@ -31,12 +32,14 @@ import Badge from '../../../components/ui/Badge';
 import { Loading, EmptyState, ErrorState } from '../../../components/feedback/States';
 import { notify, markLocalEntityMutation } from '../../../utils/notifyBus';
 import { isTerminalOnline, getTerminalAnomalies } from '../../../utils/terminalUtils';
+import InstallationPvModal from '../../../components/InstallationPvModal';
 import { colors } from '../../../theme/colors';
 
 export default function PointeusesScreen({ navigation, moduleFilter = '', onNavigateAdmin }) {
   const qc = useQueryClient();
   const { user } = useAuth();
   const isSuperAdmin = user?.role === ROLES.SUPERADMIN;
+  const canSignPv = isSuperAdmin || user?.role === ROLES.TECHNICIEN;
   const isRfidMode = moduleFilter === 'rfid';
   const isRfidDevice = (dev) =>
     isRfidMode || String(dev?.type_appareil || '').toLowerCase() === 'rfid';
@@ -51,6 +54,7 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
   const [syncTargetId, setSyncTargetId] = useState('');
   const [confirmAction, setConfirmAction] = useState('');
   const [feedback, setFeedback] = useState(null);
+  const [pvOpen, setPvOpen] = useState(false);
 
   const pointeuses = useQuery({
     queryKey: ['pointeuses'],
@@ -361,7 +365,28 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
             {onlineCount} en ligne / {offlineCount} hors ligne
           </span>
         </div>
-        <div style={{ display: 'flex', gap: 6 }}>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {canSignPv && (
+            <button
+              type="button"
+              className="icon-btn"
+              title="PV & Recette d'installation client"
+              onClick={() => setPvOpen(true)}
+              style={{
+                backgroundColor: colors.accentSurface,
+                color: colors.primary,
+                border: `1px solid ${colors.primary}`,
+                borderRadius: 8,
+                padding: '6px 10px',
+                fontSize: 13,
+                fontWeight: 600,
+                gap: 4,
+              }}
+            >
+              <ClipboardCheck size={15} />
+              <span>PV Client</span>
+            </button>
+          )}
           <Can rule={isRfidMode && onNavigateAdmin ? ACCESS.equipements : ACCESS.genererBios}>
             <button
               type="button"
@@ -1117,6 +1142,15 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
         </div>
         );
       })()}
+
+      {canSignPv && (
+        <InstallationPvModal
+          visible={pvOpen}
+          onClose={() => setPvOpen(false)}
+          initialEntrepriseId={effectiveEntId || ''}
+          initialSerial={selected?.serial || selected?.code_bios || ''}
+        />
+      )}
     </div>
   );
 }

@@ -1,6 +1,6 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { QrCode, Users, FileBarChart2, Cpu, Wrench, RefreshCw, AlertTriangle, UserCircle2 } from 'lucide-react';
+import { QrCode, Users, FileBarChart2, Cpu, Wrench, RefreshCw, AlertTriangle, UserCircle2, FileCheck2, ClipboardCheck } from 'lucide-react';
 import { useAuth } from '../../../hooks/useAuth';
 import { useScope } from '../../../hooks/useScope';
 import { ROLES, ROLE_LABELS } from '../../../config/roles';
@@ -17,6 +17,9 @@ import Badge from '../../../components/ui/Badge';
 import SuperAdminDashboard from './SuperAdminDashboard';
 import { isTerminalOnline } from '../../../utils/terminalUtils';
 import { isMobilePhoneDevice } from '../../../utils/platform';
+import EmployeeConsentModal from '../../../components/EmployeeConsentModal';
+import InstallationPvModal from '../../../components/InstallationPvModal';
+import { getLocalEmployeeConsent, fetchEmployeeConsent } from '../../../utils/complianceStore';
 import { colors } from '../../../theme/colors';
 import { spacing } from '../../../theme/spacing';
 
@@ -45,7 +48,17 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
   const { user, modules = [] } = ctx;
   const canUsePhoneQrClockIn = isMobilePhoneDevice();
   const isEmployee = user.role === ROLES.EMPLOYE;
+  const [consentOpen, setConsentOpen] = useState(false);
+  const [pvOpen, setPvOpen] = useState(false);
+  const [consentRecord, setConsentRecord] = useState(() => (isEmployee ? getLocalEmployeeConsent(user) : null));
   const { portee, siteIds, entrepriseIds, selectedEntId, selectEntreprise } = useScope();
+
+  useEffect(() => {
+    if (!isEmployee) return;
+    fetchEmployeeConsent(user).then((res) => {
+      if (res) setConsentRecord(res);
+    });
+  }, [isEmployee, user]);
   const todayStr = getLocalTodayStr();
   const isTech = user.role === ROLES.TECHNICIEN;
   const canViewPointages = isAllowed(ACCESS.pointages, ctx);
@@ -184,6 +197,46 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
         onInstallTerminal={onInstallTerminal}
         guideVersion={guideVersion}
       />
+
+      {isEmployee && !consentRecord && (
+        <Card
+          style={{
+            marginTop: spacing.md,
+            backgroundColor: colors.warningSoft,
+            border: `1px solid ${colors.warningBorder}`,
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 200 }}>
+              <FileCheck2 size={20} color={colors.warningText} />
+              <div>
+                <div style={{ fontSize: 13.5, fontWeight: 700, color: colors.warningText }}>
+                  Consentement employé à signer
+                </div>
+                <div style={{ fontSize: 12, color: colors.warningText, opacity: 0.9 }}>
+                  Merci de lire et signer électroniquement votre accord de suivi de présence et pointage sur site.
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setConsentOpen(true)}
+              style={{
+                padding: '8px 12px',
+                borderRadius: 8,
+                border: 'none',
+                backgroundColor: colors.primary,
+                color: '#fff',
+                fontSize: 12.5,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Lire & signer
+            </button>
+          </div>
+        </Card>
+      )}
 
       {(canViewPointages || canViewTerminals) && (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: spacing.md }}>
@@ -365,6 +418,18 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
           </Can>
         )}
 
+        {isTech && (
+          <button
+            type="button"
+            onClick={() => setPvOpen(true)}
+            className="btn"
+            style={{ backgroundColor: colors.accentSurface, color: colors.primary, border: `1px solid ${colors.primary}` }}
+          >
+            <ClipboardCheck size={18} color={colors.primary} />
+            <span>PV & Recette d&apos;installation client</span>
+          </button>
+        )}
+
         {!isEmployee && (
           <Can rule={ACCESS.sectionOrganisation}>
             <button
@@ -408,6 +473,18 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
         {user.role === ROLES.EMPLOYE && (
           <button
             type="button"
+            onClick={() => setConsentOpen(true)}
+            className="btn"
+            style={{ backgroundColor: colors.card, color: colors.text, border: `1px solid ${colors.border}` }}
+          >
+            <FileCheck2 size={18} color={consentRecord ? colors.success : colors.warning} />
+            <span>{consentRecord ? 'Mon consentement signé (PDF)' : 'Signer mon consentement employé'}</span>
+          </button>
+        )}
+
+        {user.role === ROLES.EMPLOYE && (
+          <button
+            type="button"
             onClick={() => onNavigateSpace?.('compte')}
             className="btn"
             style={{ backgroundColor: colors.card, color: colors.text, border: `1px solid ${colors.border}` }}
@@ -417,6 +494,23 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
           </button>
         )}
       </div>
+
+      {isEmployee && (
+        <EmployeeConsentModal
+          visible={consentOpen}
+          user={user}
+          onClose={() => setConsentOpen(false)}
+          onSigned={(saved) => setConsentRecord(saved)}
+        />
+      )}
+
+      {isTech && (
+        <InstallationPvModal
+          visible={pvOpen}
+          onClose={() => setPvOpen(false)}
+          initialEntrepriseId={activeEntId || ''}
+        />
+      )}
     </div>
   );
 }

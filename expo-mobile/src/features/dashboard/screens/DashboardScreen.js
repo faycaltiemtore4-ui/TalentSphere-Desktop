@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { ScrollView, Text, StyleSheet, View, TouchableOpacity, RefreshControl } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
@@ -18,6 +18,9 @@ import Badge from '../../../components/ui/Badge';
 import Button from '../../../components/ui/Button';
 import SuperAdminDashboard from './SuperAdminDashboard';
 import { isTerminalOnline } from '../../../utils/terminalUtils';
+import EmployeeConsentModal from '../../../components/EmployeeConsentModal';
+import InstallationPvModal from '../../../components/InstallationPvModal';
+import { fetchEmployeeConsent } from '../../../utils/complianceStore';
 import { colors } from '../../../theme/colors';
 import { spacing } from '../../../theme/spacing';
 import { useThemeStyles } from '../../../theme/useThemeStyles';
@@ -46,7 +49,17 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
   const ctx = useAuth();
   const { user, modules = [] } = ctx;
   const isEmployee = user?.role === ROLES.EMPLOYE;
+  const [consentOpen, setConsentOpen] = useState(false);
+  const [pvOpen, setPvOpen] = useState(false);
+  const [consentRecord, setConsentRecord] = useState(null);
   const { portee, siteIds, entrepriseIds, selectedEntId, selectEntreprise } = useScope();
+
+  useEffect(() => {
+    if (!isEmployee) return;
+    fetchEmployeeConsent(user).then((res) => {
+      if (res) setConsentRecord(res);
+    });
+  }, [isEmployee, user]);
   const todayStr = getLocalTodayStr();
   const isTech = user.role === ROLES.TECHNICIEN;
   const canViewPointages = isAllowed(ACCESS.pointages, ctx);
@@ -174,6 +187,33 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
         onInstallTerminal={onInstallTerminal}
         guideVersion={guideVersion}
       />
+
+      {isEmployee && !consentRecord && (
+        <Card
+          style={{
+            marginTop: spacing.md,
+            backgroundColor: colors.warningSoft,
+            borderColor: colors.warningBorder,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Ionicons name="document-text-outline" size={20} color={colors.warningText} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={{ fontSize: 13.5, fontWeight: '700', color: colors.warningText }}>
+                Consentement employé à signer
+              </Text>
+              <Text style={{ fontSize: 12, color: colors.warningText, marginTop: 2 }}>
+                Lisez et signez électroniquement votre consentement de présence et pointage sur site.
+              </Text>
+            </View>
+          </View>
+          <Button
+            title="Lire & signer"
+            style={{ marginTop: 10 }}
+            onPress={() => setConsentOpen(true)}
+          />
+        </Card>
+      )}
 
       {(canViewPointages || canViewTerminals) && (
         <View style={s.kpiRow}>
@@ -325,6 +365,13 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
             onPress={onInstallTerminal}
           />
         </Can>}
+        {isTech && (
+          <Button
+            title="PV & Recette d'installation client"
+            variant="secondary"
+            onPress={() => setPvOpen(true)}
+          />
+        )}
         {!isEmployee && <Can rule={ACCESS.sectionOrganisation}>
           <Button
             title="Organisation (Sites, Employés, Horaires)"
@@ -347,12 +394,36 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
         </Can>
         {user.role === ROLES.EMPLOYE && (
           <Button
+            title={consentRecord ? 'Mon consentement signé (PDF)' : 'Signer mon consentement employé'}
+            variant="secondary"
+            onPress={() => setConsentOpen(true)}
+          />
+        )}
+        {user.role === ROLES.EMPLOYE && (
+          <Button
             title="Mon compte & sécurité"
             variant="secondary"
             onPress={() => onNavigateSpace?.('compte')}
           />
         )}
       </View>
+
+      {isEmployee && (
+        <EmployeeConsentModal
+          visible={consentOpen}
+          user={user}
+          onClose={() => setConsentOpen(false)}
+          onSigned={(saved) => setConsentRecord(saved)}
+        />
+      )}
+
+      {isTech && (
+        <InstallationPvModal
+          visible={pvOpen}
+          onClose={() => setPvOpen(false)}
+          initialEntrepriseId={activeEntId || ''}
+        />
+      )}
     </ScrollView>
   );
 }

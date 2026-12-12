@@ -33,6 +33,7 @@ import Button from '../../../components/ui/Button';
 import { Loading, EmptyState, ErrorState } from '../../../components/feedback/States';
 import { notify, markLocalEntityMutation } from '../../../utils/notifyBus';
 import { isTerminalOnline, getTerminalAnomalies } from '../../../utils/terminalUtils';
+import InstallationPvModal from '../../../components/InstallationPvModal';
 import { colors } from '../../../theme/colors';
 import { spacing, radius } from '../../../theme/spacing';
 import { useThemeStyles } from '../../../theme/useThemeStyles';
@@ -43,6 +44,7 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
   const qc = useQueryClient();
   const { user } = useAuth();
   const isSuperAdmin = user?.role === ROLES.SUPERADMIN;
+  const canSignPv = isSuperAdmin || user?.role === ROLES.TECHNICIEN;
   const isRfidMode = moduleFilter === 'rfid';
   const isRfidDevice = (dev) =>
     isRfidMode || String(dev?.type_appareil || '').toLowerCase() === 'rfid';
@@ -56,6 +58,7 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
   const [moveDeptId, setMoveDeptId] = useState('');
   const [syncTargetId, setSyncTargetId] = useState('');
   const [confirmAction, setConfirmAction] = useState('');
+  const [pvOpen, setPvOpen] = useState(false);
 
   const pointeuses = useQuery({
     queryKey: ['pointeuses'],
@@ -350,21 +353,32 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
             {onlineCount} en ligne / {offlineCount} hors ligne
           </Text>
         </View>
-        <Can rule={isRfidMode && onNavigateAdmin ? ACCESS.equipements : ACCESS.genererBios}>
-          <TouchableOpacity
-            style={[s.installBtn, isRfidMode && { backgroundColor: '#7C3AED' }]}
-            onPress={() => {
-              if (isRfidMode && onNavigateAdmin) {
-                onNavigateAdmin();
-              } else {
-                navigation.navigate('InstallationAssistant');
-              }
-            }}
-          >
-            <Ionicons name="add" size={16} color="#fff" />
-            <Text style={s.installBtnText}>{isRfidMode ? 'Ajouter' : 'Installer'}</Text>
-          </TouchableOpacity>
-        </Can>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          {canSignPv && (
+            <TouchableOpacity
+              style={[s.installBtn, { backgroundColor: colors.accentSurface, borderWidth: 1, borderColor: colors.primary }]}
+              onPress={() => setPvOpen(true)}
+            >
+              <Ionicons name="clipboard-outline" size={15} color={colors.primary} />
+              <Text style={[s.installBtnText, { color: colors.primary }]}>PV Client</Text>
+            </TouchableOpacity>
+          )}
+          <Can rule={isRfidMode && onNavigateAdmin ? ACCESS.equipements : ACCESS.genererBios}>
+            <TouchableOpacity
+              style={[s.installBtn, isRfidMode && { backgroundColor: '#7C3AED' }]}
+              onPress={() => {
+                if (isRfidMode && onNavigateAdmin) {
+                  onNavigateAdmin();
+                } else {
+                  navigation.navigate('InstallationAssistant');
+                }
+              }}
+            >
+              <Ionicons name="add" size={16} color="#fff" />
+              <Text style={s.installBtnText}>{isRfidMode ? 'Ajouter' : 'Installer'}</Text>
+            </TouchableOpacity>
+          </Can>
+        </View>
       </View>
 
       <ModuleScopeBar
@@ -901,6 +915,15 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      {canSignPv && (
+        <InstallationPvModal
+          visible={pvOpen}
+          onClose={() => setPvOpen(false)}
+          initialEntrepriseId={effectiveEntId || ''}
+          initialSerial={selected?.serial || selected?.code_bios || ''}
+        />
+      )}
     </View>
   );
 }

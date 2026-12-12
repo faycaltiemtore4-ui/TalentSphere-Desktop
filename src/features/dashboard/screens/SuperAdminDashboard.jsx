@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   RefreshCw,
@@ -14,6 +14,7 @@ import {
   WifiOff,
   CheckCircle2,
   ArrowRight,
+  ClipboardCheck,
 } from 'lucide-react';
 import client from '../../../services/http/client';
 import { useEntreprises } from '../../entreprises/hooks';
@@ -29,6 +30,7 @@ import SearchableEnterpriseSelect from '../../../components/ui/SearchableEnterpr
 import Card from '../../../components/ui/Card';
 import Badge from '../../../components/ui/Badge';
 import { isTerminalOnline } from '../../../utils/terminalUtils';
+import InstallationPvModal from '../../../components/InstallationPvModal';
 import { colors } from '../../../theme/colors';
 import { spacing } from '../../../theme/spacing';
 
@@ -70,6 +72,7 @@ function formatScanTime(raw) {
 export default function SuperAdminDashboard({ onNavigateSpace, onInstallTerminal }) {
   const { user } = useAuth();
   const { selectedEntId, selectEntreprise } = useScope();
+  const [pvOpen, setPvOpen] = useState(false);
   const todayStr = getLocalTodayStr();
   const todayReadable = useMemo(
     () =>
@@ -771,6 +774,28 @@ export default function SuperAdminDashboard({ onNavigateSpace, onInstallTerminal
           <Clock size={16} color={colors.primary} />
           <span>Historique pointages</span>
         </button>
+        <button
+          type="button"
+          onClick={() => setPvOpen(true)}
+          style={{
+            gridColumn: '1 / -1',
+            backgroundColor: colors.accentSurface,
+            color: colors.primary,
+            border: `1px solid ${colors.primary}`,
+            borderRadius: 10,
+            padding: 12,
+            fontWeight: 700,
+            fontSize: 13,
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+          }}
+        >
+          <ClipboardCheck size={16} color={colors.primary} />
+          <span>PV & Recette d&apos;installation client</span>
+        </button>
       </div>
 
       {/* Derniers pointages du jour */}
@@ -928,6 +953,12 @@ export default function SuperAdminDashboard({ onNavigateSpace, onInstallTerminal
           ))}
         </Card>
       )}
+
+      <InstallationPvModal
+        visible={pvOpen}
+        onClose={() => setPvOpen(false)}
+        initialEntrepriseId={activeEntId || ''}
+      />
     </div>
   );
 }

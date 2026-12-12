@@ -57,6 +57,11 @@ export const employesApi = {
     const { data } = await client.post(`/api/employes/${id}/enroll-mobile`, payload);
     return data;
   },
+  findByDevice: async (deviceId) => {
+    if (!deviceId) return null;
+    const { data } = await client.get(`/api/employes/device/${encodeURIComponent(deviceId)}`);
+    return data?.employe || data || null;
+  },
   getEnrollmentStatus: async (enrollmentId) => {
     const { data } = await client.get(`/api/enrollments/${enrollmentId}`);
     return data;

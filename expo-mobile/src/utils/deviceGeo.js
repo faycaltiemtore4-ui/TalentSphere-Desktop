@@ -1,13 +1,36 @@
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Location from 'expo-location';
 import { Platform, NativeModules } from 'react-native';
+
+export async function getMobilePosition() {
+  const { status } = await Location.requestForegroundPermissionsAsync();
+  if (status !== 'granted') {
+    throw new Error(
+      'Localisation refusée : autorisez la position GPS sur votre téléphone pour vérifier que vous êtes sur site.'
+    );
+  }
+  const pos = await Location.getCurrentPositionAsync({
+    accuracy: Location.Accuracy.High,
+  });
+  return {
+    latitude: Number(pos.coords.latitude.toFixed(6)),
+    longitude: Number(pos.coords.longitude.toFixed(6)),
+    accuracy: Math.round(pos.coords.accuracy || 0),
+  };
+}
 
 const DEVICE_ID_KEY = 'talentsphere_device_uid';
 let memoryDeviceId = null;
 
 async function readHardwareDeviceId() {
   try {
-    const appMod = globalThis?.expo?.modules?.ExpoApplication || NativeModules?.ExpoApplication;
+    let appMod = null;
+    try {
+      appMod = require('expo-application');
+    } catch {
+      appMod = globalThis?.expo?.modules?.ExpoApplication || NativeModules?.ExpoApplication;
+    }
     if (!appMod) return null;
     if (Platform.OS === 'android') {
       const aid =

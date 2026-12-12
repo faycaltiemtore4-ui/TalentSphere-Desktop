@@ -28,6 +28,8 @@ import RealQrCode from '../../../components/ui/RealQrCode';
 import QrCameraScannerModal from '../../../components/QrCameraScannerModal';
 import {
   getOrCreateDeviceId,
+  getBrowserPosition,
+  haversineDistanceMeters,
   buildSiteQrPayload,
   buildEmployeeEnrollQrPayload,
   parseQrPayload,
@@ -157,6 +159,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
   const [enrolledInfo, setEnrolledInfo] = useState(() => getEnrolledMobileInfo());
   const [offlineQueue, setOfflineQueue] = useState(() => getOfflineClockQueue());
   const [syncingOffline, setSyncingOffline] = useState(false);
+  const [checkingLocation, setCheckingLocation] = useState(false);
 
   const enrolledMatchesEnt = Boolean(
     enrolledInfo &&
@@ -168,6 +171,55 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
     (enrolledMatchesEnt && enrolledInfo?.employe_id) ||
     (isEmployee ? employeeSelfId : null) ||
     undefined;
+
+  useEffect(() => {
+    if (enrolledInfo || !deviceId) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const userDev = user?.mobile_device_id || user?.device_id;
+        if (userDev && String(userDev) === String(deviceId) && employeeSelfId) {
+          const restored = {
+            employe_id: employeeSelfId,
+            entreprise_id: user?.entreprise_id || targetEntId,
+            matricule: user?.matricule || '',
+            nom: [user?.employe_prenom, user?.employe_nom].filter(Boolean).join(' '),
+            device_id: deviceId,
+            enrolled_at: new Date().toISOString(),
+          };
+          saveEnrolledMobileInfo(restored);
+          if (!cancelled) setEnrolledInfo(restored);
+          return;
+        }
+
+        let emp = await employesApi.findByDevice(deviceId).catch(() => null);
+        if (!emp && isEmployee && employeeSelfId) {
+          const selfEmp = await employesApi.get(employeeSelfId).catch(() => null);
+          const selfDev = selfEmp?.mobile_device_id || selfEmp?.device_id;
+          if (selfEmp && selfDev && String(selfDev) === String(deviceId)) {
+            emp = selfEmp;
+          }
+        }
+        if (emp && emp.id && !cancelled) {
+          const restored = {
+            employe_id: emp.id,
+            entreprise_id: emp.entreprise_id || targetEntId,
+            matricule: emp.matricule || '',
+            nom: [emp.prenom, emp.nom].filter(Boolean).join(' '),
+            device_id: deviceId,
+            enrolled_at: new Date().toISOString(),
+          };
+          saveEnrolledMobileInfo(restored);
+          if (!cancelled) setEnrolledInfo(restored);
+        }
+      } catch {
+        // ignore silent lookup failure
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [enrolledInfo, deviceId, user, isEmployee, employeeSelfId, targetEntId]);
 
   useEffect(() => {
     setScannedQrValue('');
@@ -390,14 +442,27 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
     mutationFn: (payload) => pointagesApi.pointageMobile(payload),
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['qr-recent-clocks'] });
-      const msg = res?.message || `Pointage QR (${typePointage}) enregistré par HTTP (0 MQTT) !`;
+      setScannedQrValue('');
+      if (!enrolledInfo && res?.employe?.id) {
+        const restored = {
+          employe_id: res.employe.id,
+          entreprise_id: res.employe.entreprise_id || targetEntId,
+          matricule: res.employe.matricule || '',
+          nom: [res.employe.prenom, res.employe.nom].filter(Boolean).join(' '),
+          device_id: deviceId,
+          enrolled_at: new Date().toISOString(),
+        };
+        saveEnrolledMobileInfo(restored);
+        setEnrolledInfo(restored);
+      }
+      const msg = res?.message || `Pointage QR (${typePointage}) validé sur site !`;
       setFeedback({ type: 'success', message: msg });
       markLocalEntityMutation('pointage');
       const isLate = Boolean(res?.en_retard || res?.retard_minutes > 0 || res?.statut_presence === 'retard');
       notify({
         nature: isLate ? 'retard' : 'pointage',
         tone: isLate ? 'warning' : 'success',
-        title: isLate ? `Pointage QR en retard (${typePointage})` : `Pointage QR enregistré (${typePointage})`,
+        title: isLate ? `Pointage QR en retard (${typePointage})` : `Pointage QR validé (${typePointage})`,
         message: matchedSite?.nom || msg,
       });
     },
@@ -489,23 +554,17 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
         return;
       }
 
-      clockMutation.mutate({
-        site_id: siteFound.id,
-        employe_id: resolvedEmployeId,
-        qr_token: code,
-        device_id: deviceId,
-        type_pointage: typePointage,
+      setFeedback({
+        type: 'success',
+        message: `QR du site « ${siteFound.nom} » scanné. Appuyez sur « Valider mon pointage » pour vérifier votre présence sur site.`,
       });
     },
     [
-      clockMutation,
       deviceId,
       enrollMobileMutation,
-      resolvedEmployeId,
       setSelectedSiteId,
       sites,
       targetEntId,
-      typePointage,
     ]
   );
 
@@ -564,7 +623,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
     );
   }
 
-  const handleSubmitPointer = (e) => {
+  const handleSubmitPointer = async (e) => {
     e.preventDefault();
     setFeedback(null);
 
@@ -591,13 +650,51 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
       setFeedback({ type: 'error', message: 'Veuillez scanner le QR Code du site.' });
       return;
     }
-    clockMutation.mutate({
-      site_id: matchedSite.id,
-      employe_id: resolvedEmployeId,
-      qr_token: scannedQrValue.trim() || buildSiteQrPayload(matchedSite),
-      device_id: deviceId,
-      type_pointage: typePointage,
-    });
+
+    setCheckingLocation(true);
+    try {
+      const pos = await getBrowserPosition();
+      if (matchedSite.latitude != null && matchedSite.longitude != null) {
+        const dist = haversineDistanceMeters(
+          pos.latitude,
+          pos.longitude,
+          matchedSite.latitude,
+          matchedSite.longitude
+        );
+        const rayon = Number(matchedSite.rayon_metres) || 100;
+        if (Number.isFinite(dist) && dist > rayon) {
+          const msg = `Vous n'êtes pas sur site (${dist} m de ${matchedSite.nom}, rayon autorisé : ${rayon} m).`;
+          setFeedback({ type: 'error', message: msg });
+          notify({
+            nature: 'pointage',
+            tone: 'error',
+            title: 'Pointage refusé (hors site)',
+            message: msg,
+          });
+          return;
+        }
+      }
+
+      clockMutation.mutate({
+        site_id: matchedSite.id,
+        employe_id: resolvedEmployeId,
+        qr_token: scannedQrValue.trim() || buildSiteQrPayload(matchedSite),
+        device_id: deviceId,
+        type_pointage: typePointage,
+        latitude: pos.latitude,
+        longitude: pos.longitude,
+        accuracy: pos.accuracy,
+      });
+    } catch (geoErr) {
+      setFeedback({
+        type: 'error',
+        message:
+          geoErr?.message ||
+          'Position GPS requise : activez la localisation pour vérifier que vous êtes sur site.',
+      });
+    } finally {
+      setCheckingLocation(false);
+    }
   };
 
   const copyPayload = async (txt) => {
@@ -764,7 +861,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
               </span>
             </div>
             <div style={{ fontSize: 12.5, color: colors.textMuted, marginBottom: 12 }}>
-              Choisissez Entrée ou Sortie puis scannez directement le QR Code du site depuis l&apos;application.
+              Choisissez Entrée ou Sortie, scannez le QR Code du site puis appuyez sur « Valider mon pointage » pour vérifier votre présence sur site.
             </div>
 
             {enrolledInfo && !enrolledMatchesEnt ? (
@@ -1002,6 +1099,9 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
                   }}
                 >
                   <strong>Site détecté :</strong> {matchedSite.nom}
+                  <div style={{ fontSize: 11.5, marginTop: 3 }}>
+                    Appuyez sur « Valider mon pointage » ci-dessous pour vérifier votre position sur site.
+                  </div>
                 </div>
               )}
 
@@ -1010,12 +1110,14 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
                   type="submit"
                   className="btn"
                   style={{ backgroundColor: colors.primary, marginBottom: 6 }}
-                  disabled={clockMutation.isPending || enrollMobileMutation.isPending}
+                  disabled={checkingLocation || clockMutation.isPending || enrollMobileMutation.isPending}
                 >
-                  {clockMutation.isPending || enrollMobileMutation.isPending ? (
+                  {checkingLocation ? (
+                    'Vérification de votre position...'
+                  ) : clockMutation.isPending || enrollMobileMutation.isPending ? (
                     <span className="spinner-sm" />
                   ) : (
-                    `Valider le pointage (${typePointage === 'sortie' ? 'Sortie' : 'Entrée'})`
+                    `Valider mon pointage (${typePointage === 'sortie' ? 'Sortie' : 'Entrée'})`
                   )}
                 </button>
               )}

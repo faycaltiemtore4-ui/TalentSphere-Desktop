@@ -1,15 +1,20 @@
 import { useState, useEffect } from 'react';
+import { ClipboardCheck } from 'lucide-react';
 import client from '../services/http/client';
 import { getEntreprises, getSites, createSite } from '../services/entreprises';
 import { useAuth } from '../hooks/useAuth';
+import { ROLES } from '../config/roles';
 import { useScope } from '../context/ScopeContext';
+import SearchableEnterpriseSelect from '../components/ui/SearchableEnterpriseSelect';
+import InstallationPvModal from '../components/InstallationPvModal';
 import { Loading } from '../components/feedback/States';
 import { notify, markLocalEntityMutation } from '../utils/notifyBus';
 import { colors } from '../theme/colors';
 
 export default function InstallationAssistantScreen({ route, navigation }) {
   const { entrepriseId: initialEntrepriseId } = route.params || {};
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  const canSignPv = user?.role === ROLES.SUPERADMIN || user?.role === ROLES.TECHNICIEN;
   const { selectedEntId, selectEntreprise } = useScope();
 
   const [step, setStep] = useState(1);
@@ -30,6 +35,7 @@ export default function InstallationAssistantScreen({ route, navigation }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const [pvOpen, setPvOpen] = useState(false);
 
   useEffect(() => {
     const init = async () => {
@@ -246,6 +252,31 @@ export default function InstallationAssistantScreen({ route, navigation }) {
             style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', fontWeight: 700 }}
           >
             ✕
+          </button>
+        </div>
+      )}
+
+      {canSignPv && (
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
+          <button
+            type="button"
+            onClick={() => setPvOpen(true)}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '8px 12px',
+              borderRadius: 8,
+              border: `1px solid ${colors.primary}`,
+              backgroundColor: colors.accentSurface,
+              color: colors.primary,
+              fontSize: 13,
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            <ClipboardCheck size={16} />
+            <span>PV & Recette client (Gérant)</span>
           </button>
         </div>
       )}
@@ -517,6 +548,32 @@ export default function InstallationAssistantScreen({ route, navigation }) {
             </div>
           </div>
 
+          {canSignPv && (
+            <button
+              type="button"
+              onClick={() => setPvOpen(true)}
+              style={{
+                width: '100%',
+                backgroundColor: colors.primary,
+                color: '#fff',
+                padding: 15,
+                borderRadius: 8,
+                border: 'none',
+                fontSize: 16,
+                fontWeight: 700,
+                cursor: 'pointer',
+                marginTop: 18,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+              }}
+            >
+              <ClipboardCheck size={18} />
+              <span>Faire signer le PV client (Gérant)</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => navigation.goBack()}
@@ -530,7 +587,7 @@ export default function InstallationAssistantScreen({ route, navigation }) {
               fontSize: 16,
               fontWeight: 700,
               cursor: 'pointer',
-              marginTop: 20,
+              marginTop: 12,
             }}
           >
             ✅ Terminer
@@ -628,6 +685,23 @@ export default function InstallationAssistantScreen({ route, navigation }) {
             </form>
           </div>
         </div>
+      )}
+
+      {canSignPv && (
+        <InstallationPvModal
+          visible={pvOpen}
+          onClose={() => setPvOpen(false)}
+          initialEntrepriseId={selectedEntreprise || selectedEntId || ''}
+          initialSiteId={selectedSite || ''}
+          initialSiteNom={sites.find((s) => String(s.id) === String(selectedSite))?.nom || ''}
+          initialSerial={generatedCode?.serial || ''}
+          onSaved={() =>
+            setFeedback({
+              type: 'success',
+              message: "PV d'installation client enregistré avec succès.",
+            })
+          }
+        />
       )}
     </div>
   );

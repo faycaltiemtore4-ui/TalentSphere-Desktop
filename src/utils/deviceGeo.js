@@ -70,8 +70,18 @@ export async function getBrowserPosition() {
             longitude: Number(pos.coords.longitude.toFixed(6)),
             accuracy: Math.round(pos.coords.accuracy || 0),
           }),
-        (err) => reject(new Error(err.message || 'Impossible de récupérer la position GPS')),
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+        (err) => {
+          const msg =
+            err?.code === 1
+              ? "Localisation refusée : autorisez l'accès à votre position pour vérifier que vous êtes sur site."
+              : err?.code === 2
+                ? 'Position GPS indisponible pour le moment. Activez la localisation et réessayez.'
+                : err?.code === 3
+                  ? 'Délai dépassé lors de la lecture GPS. Réessayez sur place.'
+                  : err?.message || 'Impossible de récupérer la position GPS';
+          reject(new Error(msg));
+        },
+        { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 }
       );
     });
   } catch (err) {

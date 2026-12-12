@@ -29,6 +29,8 @@ import Button from '../../../components/ui/Button';
 import { colors } from '../../../theme/colors';
 import { useTheme, useThemeStyles } from '../../../theme/useThemeStyles';
 import { spacing, radius } from '../../../theme/spacing';
+import EmployeeConsentModal from '../../../components/EmployeeConsentModal';
+import { fetchEmployeeConsent } from '../../../utils/complianceStore';
 
 const PERM_LABELS = {
   [PERMISSIONS.CREER_SITES]: 'Créer des sites',
@@ -71,6 +73,15 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
   const [accessOpen, setAccessOpen] = useState(false);
   const [refreshingProfile, setRefreshingProfile] = useState(false);
   const [clearingCache, setClearingCache] = useState(false);
+  const [consentOpen, setConsentOpen] = useState(false);
+  const [consentRecord, setConsentRecord] = useState(null);
+
+  React.useEffect(() => {
+    if (!employeeSelf) return;
+    fetchEmployeeConsent(user).then((res) => {
+      if (res) setConsentRecord(res);
+    });
+  }, [employeeSelf, user]);
 
   const entreprises = useEntreprises();
   const sitesQuery = useQuery({
@@ -373,6 +384,37 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
         </TouchableOpacity>
       )}
 
+      {employeeSelf && (
+        <TouchableOpacity onPress={() => setConsentOpen(true)}>
+          <Card style={s.menuCard}>
+            <View style={s.row}>
+              <View style={s.leftRow}>
+                <Ionicons
+                  name="document-text-outline"
+                  size={18}
+                  color={consentRecord ? colors.success : colors.warning}
+                />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={s.item}>Consentement & Signature</Text>
+                  <Text style={s.subMuted}>
+                    {consentRecord?.signed_at
+                      ? `Signé le ${new Date(consentRecord.signed_at).toLocaleDateString('fr-FR')}`
+                      : 'À lire et signer électroniquement'}
+                  </Text>
+                </View>
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Badge
+                  label={consentRecord ? 'Signé' : 'À signer'}
+                  tone={consentRecord ? 'success' : 'warning'}
+                />
+                <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+              </View>
+            </View>
+          </Card>
+        </TouchableOpacity>
+      )}
+
       <TouchableOpacity onPress={() => setPwdOpen(true)}>
         <Card style={s.menuCard}>
           <View style={s.row}>
@@ -484,6 +526,14 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      <EmployeeConsentModal
+        visible={consentOpen}
+        user={user}
+        entLabel={entLabel}
+        onClose={() => setConsentOpen(false)}
+        onSigned={(saved) => setConsentRecord(saved)}
+      />
     </ScrollView>
   );
 }

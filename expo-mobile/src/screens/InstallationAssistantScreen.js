@@ -14,11 +14,14 @@ import {
   Platform,
 } from "react-native";
 import * as Clipboard from "expo-clipboard";
+import { Ionicons } from "@expo/vector-icons";
 import api from "../services/api";
 import { getEntreprises, getSites, createSite } from "../services/entreprises";
 import { useAuth } from "../hooks/useAuth";
+import { ROLES } from "../config/roles";
 import { useScope } from "../context/ScopeContext";
 import SearchableEnterpriseSelect from "../components/ui/SearchableEnterpriseSelect";
+import InstallationPvModal from "../components/InstallationPvModal";
 import { notify, markLocalEntityMutation } from "../utils/notifyBus";
 import { colors } from '../theme/colors';
 import { useThemeStyles } from '../theme/useThemeStyles';
@@ -27,7 +30,8 @@ export default function InstallationAssistantScreen({ route, navigation }) {
   styles = useThemeStyles(makeStylesForTheme);
 
   const { entrepriseId: initialEntrepriseId } = route.params || {};
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  const canSignPv = user?.role === ROLES.SUPERADMIN || user?.role === ROLES.TECHNICIEN;
   const { selectedEntId, selectEntreprise } = useScope();
 
   const [step, setStep] = useState(1);
@@ -49,6 +53,7 @@ export default function InstallationAssistantScreen({ route, navigation }) {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [pvOpen, setPvOpen] = useState(false);
 
   useEffect(() => {
     const init = async () => {
@@ -245,6 +250,30 @@ export default function InstallationAssistantScreen({ route, navigation }) {
       contentContainerStyle={{ paddingBottom: 36 }}
       keyboardShouldPersistTaps="handled"
     >
+      {canSignPv && (
+        <View style={{ alignItems: "flex-end", marginBottom: 12 }}>
+          <TouchableOpacity
+            onPress={() => setPvOpen(true)}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: colors.primary,
+              backgroundColor: colors.accentSurface,
+            }}
+          >
+            <Ionicons name="clipboard-outline" size={16} color={colors.primary} />
+            <Text style={{ fontSize: 13, fontWeight: "700", color: colors.primary }}>
+              PV & Recette client (Gérant)
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       <View style={styles.breadcrumb}>
         {[1, 2, 3, 4].map((s) => (
           <View
@@ -378,8 +407,17 @@ export default function InstallationAssistantScreen({ route, navigation }) {
             </Text>
           </View>
 
+          {canSignPv && (
+            <TouchableOpacity
+              style={[styles.copyButton, { marginTop: 18 }]}
+              onPress={() => setPvOpen(true)}
+            >
+              <Text style={styles.copyButtonText}>📝 Faire signer le PV client (Gérant)</Text>
+            </TouchableOpacity>
+          )}
+
           <TouchableOpacity
-            style={styles.doneButton}
+            style={[styles.doneButton, { marginTop: 12 }]}
             onPress={() => navigation.goBack()}
           >
             <Text style={styles.doneButtonText}>✅ Terminer</Text>
@@ -483,6 +521,17 @@ export default function InstallationAssistantScreen({ route, navigation }) {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      {canSignPv && (
+        <InstallationPvModal
+          visible={pvOpen}
+          onClose={() => setPvOpen(false)}
+          initialEntrepriseId={selectedEntreprise || selectedEntId || ""}
+          initialSiteId={selectedSite || ""}
+          initialSiteNom={sites.find((s) => String(s.id) === String(selectedSite))?.nom || ""}
+          initialSerial={generatedCode?.serial || ""}
+        />
+      )}
     </ScrollView>
   );
 }
