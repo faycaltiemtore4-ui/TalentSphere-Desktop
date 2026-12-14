@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { RefreshCw, FileSpreadsheet, FileText, Clock, RotateCcw, AlertTriangle } from 'lucide-react';
+import { RefreshCw, FileSpreadsheet, FileText, Printer, Clock, RotateCcw, AlertTriangle } from 'lucide-react';
 import { pointagesApi } from '../api';
 import { pointeusesApi } from '../../pointeuses/api';
 import { employesApi } from '../../employes/api';
@@ -8,10 +8,11 @@ import { useEntreprisesWithModules } from '../../entreprises/hooks';
 import { useAuth } from '../../../hooks/useAuth';
 import { ROLES } from '../../../config/roles';
 import { METHODE_LABELS } from '../../../modules/registry';
-import { exportToCSV, exportToPDF } from '../../../utils/exportReports';
+import { exportToCSV, exportToPDF, printTableDocument } from '../../../utils/exportReports';
 import { clearLocalTasksForEmployees } from '../../../utils/payrollStore';
 import { notify } from '../../../utils/notifyBus';
 import { useScope, useResolvedEntId } from '../../../context/ScopeContext';
+import { useScope as useAuthScope } from '../../../hooks/useScope';
 import ModuleScopeBar from '../../../components/ModuleScopeBar';
 import Card from '../../../components/ui/Card';
 import Badge from '../../../components/ui/Badge';
@@ -43,6 +44,7 @@ export default function PointagesScreen({ defaultMethode = '' }) {
   const employeeSelf = user?.role === ROLES.EMPLOYE;
   const employeeSelfId = user?.employe_id ?? user?.employee_id ?? null;
   const { selectedSiteId, selectedDeptId } = useScope();
+  const { siteIds, isRestrictedToSites } = useAuthScope();
   const [dateFilter, setDateFilter] = useState('');
   const [resultatFilter, setResultatFilter] = useState('');
   const [methodeFilter, setMethodeFilter] = useState(defaultMethode);
@@ -244,8 +246,15 @@ export default function PointagesScreen({ defaultMethode = '' }) {
 
   const getEntName = (pt) => pt.entreprise_nom || entMap[String(pt.entreprise_id)] || '—';
 
+  const allowedSiteSet =
+    isRestrictedToSites && Array.isArray(siteIds) ? new Set(siteIds.map(String)) : null;
+
   const filtered = allItems.filter((pt) => {
     const empRec = pt.employe_id ? empRecordMap[String(pt.employe_id)] : null;
+    if (allowedSiteSet) {
+      const ptSiteId = pt.site_id ?? empRec?.site_id;
+      if (ptSiteId == null || !allowedSiteSet.has(String(ptSiteId))) return false;
+    }
     if (selectedSiteId) {
       const ptSiteId = pt.site_id ?? empRec?.site_id;
       if (String(ptSiteId || '') !== String(selectedSiteId)) return false;
@@ -317,6 +326,15 @@ export default function PointagesScreen({ defaultMethode = '' }) {
     });
   };
 
+  const handlePrint = () => {
+    printTableDocument({
+      title: 'Historique des Pointages',
+      subtitle: `Généré le ${new Date().toLocaleString('fr-FR')} — ${filtered.length} enregistrement(s)`,
+      headers: ['Date', 'Heure', 'Employé', 'Entreprise', 'Pointeuse', 'Type', 'Statut'],
+      rows: buildRows(),
+    });
+  };
+
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
@@ -364,6 +382,28 @@ export default function PointagesScreen({ defaultMethode = '' }) {
           >
             <FileText size={15} color={colors.danger} />
             <span>PDF</span>
+          </button>
+          <button
+            type="button"
+            onClick={handlePrint}
+            disabled={filtered.length === 0}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              padding: '7px 10px',
+              borderRadius: 8,
+              border: `1px solid ${colors.border}`,
+              backgroundColor: colors.card,
+              color: colors.text,
+              fontSize: 13,
+              fontWeight: 600,
+              cursor: filtered.length === 0 ? 'not-allowed' : 'pointer',
+              opacity: filtered.length === 0 ? 0.5 : 1,
+            }}
+          >
+            <Printer size={15} color={colors.primary} />
+            <span>Imprimer</span>
           </button>
         </div>
 

@@ -23,10 +23,11 @@ import { useEntreprisesWithModules } from '../../entreprises/hooks';
 import { useAuth } from '../../../hooks/useAuth';
 import { ROLES } from '../../../config/roles';
 import { METHODE_LABELS } from '../../../modules/registry';
-import { exportToCSV, exportToPDF } from '../../../utils/exportReports';
+import { exportToCSV, exportToPDF, printTableDocument } from '../../../utils/exportReports';
 import { clearLocalTasksForEmployees } from '../../../utils/payrollStore';
 import { notify } from '../../../utils/notifyBus';
 import { useScope, useResolvedEntId } from '../../../context/ScopeContext';
+import { useScope as useAuthScope } from '../../../hooks/useScope';
 import ModuleScopeBar from '../../../components/ModuleScopeBar';
 import Card from '../../../components/ui/Card';
 import Badge from '../../../components/ui/Badge';
@@ -63,6 +64,7 @@ export default function PointagesScreen({ defaultMethode = '' }) {
   const employeeSelfId = user?.employe_id ?? user?.employee_id ?? null;
   const isSuperAdmin = user?.role === ROLES.SUPERADMIN;
   const { selectedSiteId, selectedDeptId } = useScope();
+  const { siteIds, isRestrictedToSites } = useAuthScope();
   const [dateFilter, setDateFilter] = useState('');
   const [resultatFilter, setResultatFilter] = useState('');
   const [methodeFilter, setMethodeFilter] = useState(defaultMethode);
@@ -264,8 +266,15 @@ export default function PointagesScreen({ defaultMethode = '' }) {
 
   const getEntName = (pt) => pt.entreprise_nom || entMap[String(pt.entreprise_id)] || '—';
 
+  const allowedSiteSet =
+    isRestrictedToSites && Array.isArray(siteIds) ? new Set(siteIds.map(String)) : null;
+
   const filtered = allItems.filter((pt) => {
     const empRec = pt.employe_id ? empRecordMap[String(pt.employe_id)] : null;
+    if (allowedSiteSet) {
+      const ptSiteId = pt.site_id ?? empRec?.site_id;
+      if (ptSiteId == null || !allowedSiteSet.has(String(ptSiteId))) return false;
+    }
     if (selectedSiteId) {
       const ptSiteId = pt.site_id ?? empRec?.site_id;
       if (String(ptSiteId || '') !== String(selectedSiteId)) return false;
@@ -351,6 +360,21 @@ export default function PointagesScreen({ defaultMethode = '' }) {
         >
           <Ionicons name="download-outline" size={16} color={colors.danger} />
           <Text style={s.exportText}>PDF</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[s.exportBtn, filtered.length === 0 && { opacity: 0.5 }]}
+          disabled={filtered.length === 0}
+          onPress={() =>
+            printTableDocument({
+              title: 'Historique des Pointages',
+              subtitle: `Généré le ${new Date().toLocaleString('fr-FR')} — ${filtered.length} enregistrement(s)`,
+              headers: ['Date', 'Heure', 'Employé', 'Entreprise', 'Pointeuse', 'Type', 'Statut'],
+              rows: buildRows(),
+            })
+          }
+        >
+          <Ionicons name="print-outline" size={16} color={colors.primary} />
+          <Text style={s.exportText}>Imprimer</Text>
         </TouchableOpacity>
         {isSuperAdmin && !!entrepriseId && (
           <TouchableOpacity

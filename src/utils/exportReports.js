@@ -77,6 +77,146 @@ export function exportToXLSX({
   XLSX.writeFile(wb, safeFile);
 }
 
+export function escapeHtml(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function printHtmlDocument(html, title = 'TalentSphere') {
+  if (typeof document === 'undefined') return;
+  const iframe = document.createElement('iframe');
+  iframe.setAttribute('aria-hidden', 'true');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  iframe.style.visibility = 'hidden';
+  document.body.appendChild(iframe);
+
+  let printed = false;
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    try {
+      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    } catch {
+      // ignore cleanup error
+    }
+  };
+
+  const triggerPrint = () => {
+    if (printed) return;
+    printed = true;
+    try {
+      const win = iframe.contentWindow;
+      if (!win) {
+        cleanup();
+        return;
+      }
+      if (title) {
+        try {
+          win.document.title = title;
+        } catch {
+          // ignore title assign error
+        }
+      }
+      win.focus();
+      win.onafterprint = cleanup;
+      setTimeout(() => {
+        try {
+          win.print();
+        } catch {
+          cleanup();
+        }
+      }, 120);
+      setTimeout(cleanup, 60000);
+    } catch {
+      cleanup();
+    }
+  };
+
+  iframe.onload = triggerPrint;
+  const doc = iframe.contentDocument || iframe.contentWindow?.document;
+  if (doc) {
+    doc.open();
+    doc.write(html);
+    doc.close();
+    setTimeout(triggerPrint, 350);
+  } else {
+    iframe.srcdoc = html;
+    setTimeout(triggerPrint, 350);
+  }
+}
+
+export function printTableDocument({
+  title,
+  subtitle,
+  headers = [],
+  rows = [],
+  orientation = 'auto',
+  footerRow = null,
+}) {
+  const resolvedOrientation =
+    orientation === 'auto'
+      ? (headers?.length || 0) >= 9
+        ? 'landscape'
+        : 'portrait'
+      : orientation;
+  const isLandscape = resolvedOrientation === 'landscape';
+
+  const ths = headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('');
+  const trs = rows
+    .map((r) => `<tr>${r.map((c) => `<td>${escapeHtml(c)}</td>`).join('')}</tr>`)
+    .join('');
+  const tfoot =
+    Array.isArray(footerRow) && footerRow.length > 0
+      ? `<tfoot><tr>${footerRow.map((c) => `<td>${escapeHtml(c)}</td>`).join('')}</tr></tfoot>`
+      : '';
+
+  const html = `
+    <!DOCTYPE html>
+    <html lang="fr">
+      <head>
+        <meta charset="utf-8" />
+        <title>${escapeHtml(title || 'TalentSphere')}</title>
+        <style>
+          @page { size: ${isLandscape ? 'A4 landscape' : 'A4 portrait'}; margin: 14mm; }
+          body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; color: #1B2430; margin: 0; padding: 10px; }
+          h1 { color: #1E6FEB; margin: 0 0 4px; font-size: 20px; }
+          h2 { margin: 0 0 6px; font-size: 15px; }
+          p { color: #6B7684; font-size: 11px; margin: 0 0 14px; line-height: 1.4; }
+          table { width: 100%; border-collapse: collapse; font-size: ${isLandscape ? '9.5px' : '11px'}; }
+          th { background-color: #1E6FEB; color: #fff; text-align: left; padding: 6px; }
+          td { border-bottom: 1px solid #E1E5EB; padding: 5px 6px; word-break: break-word; }
+          tr:nth-child(even) td { background-color: #F4F6FA; }
+          tfoot td { background-color: #EEF4FF; font-weight: bold; border-top: 2px solid #1E6FEB; }
+          .meta { color: #94A3B8; font-size: 10px; margin-top: 10px; }
+        </style>
+      </head>
+      <body>
+        <h1>TalentSphere</h1>
+        <h2>${escapeHtml(title || '')}</h2>
+        ${subtitle ? `<p>${escapeHtml(subtitle)}</p>` : ''}
+        <table>
+          <thead><tr>${ths}</tr></thead>
+          <tbody>${trs}</tbody>
+          ${tfoot}
+        </table>
+        <div class="meta">Imprimé le ${escapeHtml(new Date().toLocaleString('fr-FR'))}</div>
+      </body>
+    </html>
+  `;
+
+  printHtmlDocument(html, title || 'TalentSphere');
+}
+
 export function exportToPDF({
   title,
   subtitle,

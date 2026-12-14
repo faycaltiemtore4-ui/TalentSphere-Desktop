@@ -1,12 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { FileCheck2, CheckSquare, Square, Download, RefreshCw, X } from 'lucide-react';
+import { FileCheck2, CheckSquare, Square, Download, Printer, RefreshCw, X } from 'lucide-react';
 import SignaturePad, { SignaturePreview } from './ui/SignaturePad';
 import Badge from './ui/Badge';
 import {
+  CLAUSES_VERSION,
   EMPLOYEE_CONSENT_CLAUSES,
   fetchEmployeeConsent,
   saveEmployeeConsent,
+  syncPendingComplianceRecords,
   exportEmployeeConsentPDF,
+  printEmployeeConsent,
 } from '../utils/complianceStore';
 import { colors } from '../theme/colors';
 
@@ -27,7 +30,9 @@ export default function EmployeeConsentModal({ visible, user, entLabel = '', onC
     let active = true;
     setFeedback(null);
     setLoading(true);
-    fetchEmployeeConsent(user)
+    syncPendingComplianceRecords(user)
+      .catch(() => {})
+      .then(() => fetchEmployeeConsent(user))
       .then((res) => {
         if (!active) return;
         setRecord(res);
@@ -132,14 +137,25 @@ export default function EmployeeConsentModal({ visible, user, entLabel = '', onC
                 <span style={{ fontWeight: 700, fontSize: 14, color: colors.successText }}>
                   Consentement validé et signé
                 </span>
-                <Badge label="Signé" tone="success" />
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <Badge
+                    label={record.synced === false ? 'Synchro en attente' : 'Synchronisé serveur'}
+                    tone={record.synced === false ? 'warning' : 'info'}
+                  />
+                  <Badge label="Signé" tone="success" />
+                </div>
               </div>
               <div style={{ fontSize: 12.5, color: colors.successText, marginTop: 6 }}>
                 Signataire : <strong>{record.nom_complet}</strong>
               </div>
               <div style={{ fontSize: 12, color: colors.textMuted, marginTop: 2 }}>
-                Date : {record.signed_at ? new Date(record.signed_at).toLocaleString('fr-FR') : '—'}
+                Date : {record.signed_at ? new Date(record.signed_at).toLocaleString('fr-FR') : '—'} • Clauses v{record.clauses_version || CLAUSES_VERSION}
               </div>
+              {record.integrity_hash && (
+                <div style={{ fontSize: 11, color: colors.textMuted, marginTop: 4, fontFamily: 'monospace' }}>
+                  Empreinte SHA-256 : {String(record.integrity_hash).slice(0, 18)}…
+                </div>
+              )}
             </div>
 
             <div style={{ fontSize: 12.5, fontWeight: 700, color: colors.textMuted, marginBottom: 6 }}>
@@ -148,15 +164,32 @@ export default function EmployeeConsentModal({ visible, user, entLabel = '', onC
             <SignaturePreview dataUrl={record.signature_data_url} height={130} />
 
             <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <button
-                type="button"
-                onClick={() => exportEmployeeConsentPDF(record)}
-                className="btn"
-                style={{ backgroundColor: colors.primary }}
-              >
-                <Download size={16} />
-                <span>Télécharger mon attestation PDF</span>
-              </button>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => exportEmployeeConsentPDF(record)}
+                  className="btn"
+                  style={{ flex: 1, minWidth: 160, backgroundColor: colors.primary }}
+                >
+                  <Download size={16} />
+                  <span>Télécharger PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => printEmployeeConsent(record)}
+                  className="btn"
+                  style={{
+                    flex: 1,
+                    minWidth: 130,
+                    backgroundColor: colors.card,
+                    color: colors.primary,
+                    border: `1px solid ${colors.primary}`,
+                  }}
+                >
+                  <Printer size={16} />
+                  <span>Imprimer</span>
+                </button>
+              </div>
 
               <button
                 type="button"

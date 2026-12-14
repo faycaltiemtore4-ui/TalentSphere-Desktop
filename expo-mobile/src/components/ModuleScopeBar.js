@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { pointeusesApi } from '../features/pointeuses/api';
 import { useScope, useResolvedEntId } from '../context/ScopeContext';
+import { useScope as useAuthScope } from '../hooks/useScope';
 import SearchableEnterpriseSelect from './ui/SearchableEnterpriseSelect';
 import { colors } from '../theme/colors';
 import { radius } from '../theme/spacing';
@@ -19,6 +20,7 @@ export default function ModuleScopeBar({
   s = useThemeStyles(makeSForTheme);
 
   const { selectedSiteId, selectedDeptId, selectEntreprise, selectSite, selectDept } = useScope();
+  const { siteIds, isRestrictedToSites } = useAuthScope();
   const effectiveEntId = useResolvedEntId(entreprises, { allowAll: allowAllEnts });
 
   const sitesQuery = useQuery({
@@ -27,11 +29,39 @@ export default function ModuleScopeBar({
     enabled: Boolean(showSite && effectiveEntId),
   });
 
-  const sites = sitesQuery.data || [];
+  const allowedSiteSet = useMemo(
+    () => (isRestrictedToSites && Array.isArray(siteIds) ? new Set(siteIds.map(String)) : null),
+    [isRestrictedToSites, siteIds]
+  );
+
+  const sites = useMemo(() => {
+    const raw = sitesQuery.data || [];
+    if (!allowedSiteSet) return raw;
+    return raw.filter((site) => allowedSiteSet.has(String(site.id)));
+  }, [sitesQuery.data, allowedSiteSet]);
+
+  useEffect(() => {
+    if (!showSite || !isRestrictedToSites || !sitesQuery.data) return;
+    if (sites.length === 1) {
+      const onlyId = String(sites[0].id);
+      if (String(selectedSiteId) !== onlyId) {
+        selectSite(onlyId);
+      }
+    } else if (
+      sites.length > 0 &&
+      selectedSiteId &&
+      !sites.some((site) => String(site.id) === String(selectedSiteId))
+    ) {
+      selectSite('');
+    }
+  }, [showSite, isRestrictedToSites, sitesQuery.data, sites, selectedSiteId, selectSite]);
+
   const validSiteId =
-    selectedSiteId && sites.some((s) => String(s.id) === String(selectedSiteId))
+    selectedSiteId && sites.some((site) => String(site.id) === String(selectedSiteId))
       ? selectedSiteId
-      : '';
+      : isRestrictedToSites && sites.length === 1
+        ? String(sites[0].id)
+        : '';
 
   const deptsQuery = useQuery({
     queryKey: ['scope-depts', validSiteId],
@@ -40,6 +70,7 @@ export default function ModuleScopeBar({
   });
 
   const depts = deptsQuery.data || [];
+  const lockedSingleSite = isRestrictedToSites && sites.length <= 1;
 
   return (
     <View style={[s.wrap, style]}>
@@ -48,7 +79,7 @@ export default function ModuleScopeBar({
           entreprises={entreprises}
           value={effectiveEntId}
           onChange={selectEntreprise}
-          allowAll={allowAllEnts}
+          allowAll={allowAllEnts && !isRestrictedToSites}
         />
       )}
 
@@ -59,19 +90,25 @@ export default function ModuleScopeBar({
           style={s.row}
           contentContainerStyle={s.rowContent}
         >
-          <TouchableOpacity
-            style={[s.chip, !validSiteId && { backgroundColor: accentColor, borderColor: accentColor }]}
-            onPress={() => selectSite('')}
-          >
-            <Text style={[s.chipText, !validSiteId && s.chipTextActive]}>Tous les sites</Text>
-          </TouchableOpacity>
+          {!lockedSingleSite && (
+            <TouchableOpacity
+              style={[s.chip, !validSiteId && { backgroundColor: accentColor, borderColor: accentColor }]}
+              onPress={() => selectSite('')}
+            >
+              <Text style={[s.chipText, !validSiteId && s.chipTextActive]}>
+                {isRestrictedToSites ? 'Mes sites' : 'Tous les sites'}
+              </Text>
+            </TouchableOpacity>
+          )}
           {sites.map((site) => {
             const active = String(validSiteId) === String(site.id);
             return (
               <TouchableOpacity
                 key={site.id}
                 style={[s.chip, active && { backgroundColor: accentColor, borderColor: accentColor }]}
-                onPress={() => selectSite(String(site.id))}
+                onPress={() => {
+                  if (!lockedSingleSite) selectSite(String(site.id));
+                }}
               >
                 <Text style={[s.chipText, active && s.chipTextActive]}>{site.nom}</Text>
               </TouchableOpacity>

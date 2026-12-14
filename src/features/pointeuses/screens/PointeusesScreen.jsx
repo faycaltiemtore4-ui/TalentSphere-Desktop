@@ -25,6 +25,7 @@ import client from '../../../services/http/client';
 import Can from '../../../components/Can';
 import { ACCESS } from '../../../config/access';
 import { useScope, useResolvedEntId } from '../../../context/ScopeContext';
+import { useScope as useAuthScope } from '../../../hooks/useScope';
 import ModuleScopeBar from '../../../components/ModuleScopeBar';
 import SearchableEnterpriseSelect from '../../../components/ui/SearchableEnterpriseSelect';
 import Card from '../../../components/ui/Card';
@@ -44,6 +45,7 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
   const isRfidDevice = (dev) =>
     isRfidMode || String(dev?.type_appareil || '').toLowerCase() === 'rfid';
   const { selectedSiteId, selectedDeptId } = useScope();
+  const { siteIds, isRestrictedToSites } = useAuthScope();
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState(null);
@@ -295,6 +297,8 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
 
   const rawList = pointeuses.data || [];
   const subscribedEntIds = new Set(subscribedEnts.map((e) => String(e.id)));
+  const allowedSiteSet =
+    isRestrictedToSites && Array.isArray(siteIds) ? new Set(siteIds.map(String)) : null;
 
   const list = rawList.filter((p) => {
     if (moduleFilter) {
@@ -306,6 +310,7 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
       }
     }
     if (effectiveEntId && String(p.entreprise_id) !== String(effectiveEntId)) return false;
+    if (allowedSiteSet && (p.site_id == null || !allowedSiteSet.has(String(p.site_id)))) return false;
     if (selectedSiteId && String(p.site_id) !== String(selectedSiteId)) return false;
     if (selectedDeptId && String(p.departement_id) !== String(selectedDeptId)) return false;
     return true;

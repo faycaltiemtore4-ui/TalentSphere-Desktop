@@ -22,6 +22,7 @@ import { useAuth } from '../../../hooks/useAuth';
 import { PERMISSIONS, NIVEAU } from '../../../config/permissions';
 import { ROLES } from '../../../config/roles';
 import { useScope, useResolvedEntId } from '../../../context/ScopeContext';
+import { useScope as useAuthScope } from '../../../hooks/useScope';
 import SearchableEnterpriseSelect from '../../../components/ui/SearchableEnterpriseSelect';
 import Card from '../../../components/ui/Card';
 import Badge from '../../../components/ui/Badge';
@@ -44,6 +45,7 @@ export default function SitesDeptsScreen() {
     hasCreateSitesPermission && ![ROLES.ADMIN, ROLES.RH, 'gerant'].includes(user?.role);
   const canWriteDepts = usePermission(PERMISSIONS.GERER_DEPARTEMENTS, NIVEAU.ECRITURE);
   const { selectEntreprise } = useScope();
+  const { siteIds, isRestrictedToSites } = useAuthScope();
 
   const entreprises = useEntreprises();
   const entList = entreprises.data || [];
@@ -110,6 +112,25 @@ export default function SitesDeptsScreen() {
     () => enrichHorairesWithLocalScope(horairesQuery.data || [], horaireScopeMap),
     [horairesQuery.data, horaireScopeMap]
   );
+
+  const allowedSiteSet = useMemo(
+    () => (isRestrictedToSites && Array.isArray(siteIds) ? new Set(siteIds.map(String)) : null),
+    [isRestrictedToSites, siteIds]
+  );
+  const sites = useMemo(() => {
+    const raw = sitesQuery.data || [];
+    if (!allowedSiteSet) return raw;
+    return raw.filter((st) => allowedSiteSet.has(String(st.id)));
+  }, [sitesQuery.data, allowedSiteSet]);
+
+  useEffect(() => {
+    if (!isRestrictedToSites) return;
+    if (sites.length === 1 && (!selectedSite || String(selectedSite.id) !== String(sites[0].id))) {
+      setSelectedSite(sites[0]);
+    } else if (selectedSite && allowedSiteSet && !allowedSiteSet.has(String(selectedSite.id))) {
+      setSelectedSite(null);
+    }
+  }, [isRestrictedToSites, sites, selectedSite, allowedSiteSet]);
 
   const saveSiteMutation = useMutation({
     mutationFn: ({ id, payload }) =>
@@ -277,7 +298,6 @@ export default function SitesDeptsScreen() {
     return <ErrorState message={sitesQuery.error.message} onRetry={sitesQuery.refetch} />;
   }
 
-  const sites = sitesQuery.data || [];
   const depts = deptsQuery.data || [];
 
   return (

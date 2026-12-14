@@ -23,10 +23,13 @@ import SignaturePad, { SignaturePreview } from './ui/SignaturePad';
 import Badge from './ui/Badge';
 import Button from './ui/Button';
 import {
+  CHECKLIST_VERSION,
   INSTALLATION_CHECKLIST_ITEMS,
   fetchInstallationPvs,
   saveInstallationPv,
+  syncPendingComplianceRecords,
   exportInstallationPvPDF,
+  printInstallationPv,
 } from '../utils/complianceStore';
 import { colors } from '../theme/colors';
 import { radius } from '../theme/spacing';
@@ -94,7 +97,9 @@ export default function InstallationPvModal({
     if (!visible || !canAccess) return;
     let active = true;
     setLoadingList(true);
-    fetchInstallationPvs(entId || '')
+    syncPendingComplianceRecords(user)
+      .catch(() => {})
+      .then(() => fetchInstallationPvs(entId || ''))
       .then((list) => {
         if (active) setPvList(list);
       })
@@ -248,11 +253,22 @@ export default function InstallationPvModal({
                                 Équipement : {pv.equipement_serial}
                               </Text>
                             )}
+                            {!!pv.integrity_hash && (
+                              <Text style={[s.histMeta, { fontSize: 11 }]} numberOfLines={1}>
+                                SHA-256 : {String(pv.integrity_hash).slice(0, 18)}… (v{pv.checklist_version || CHECKLIST_VERSION})
+                              </Text>
+                            )}
                           </View>
-                          <Badge
-                            label={`${okCount}/${INSTALLATION_CHECKLIST_ITEMS.length}`}
-                            tone={okCount === INSTALLATION_CHECKLIST_ITEMS.length ? 'success' : 'info'}
-                          />
+                          <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                            <Badge
+                              label={`${okCount}/${INSTALLATION_CHECKLIST_ITEMS.length}`}
+                              tone={okCount === INSTALLATION_CHECKLIST_ITEMS.length ? 'success' : 'info'}
+                            />
+                            <Badge
+                              label={pv.synced === false ? 'En attente' : 'Serveur'}
+                              tone={pv.synced === false ? 'warning' : 'success'}
+                            />
+                          </View>
                         </View>
                         {!!pv.commentaires && (
                           <Text style={s.histComment}>« {pv.commentaires} »</Text>
@@ -262,12 +278,20 @@ export default function InstallationPvModal({
                             <SignaturePreview signature={pv.signature} height={88} />
                           </View>
                         )}
-                        <Button
-                          title="Exporter le PV en PDF"
-                          variant="secondary"
-                          style={{ marginTop: 10 }}
-                          onPress={() => exportInstallationPvPDF(pv)}
-                        />
+                        <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                          <Button
+                            title="Télécharger PDF"
+                            variant="secondary"
+                            style={{ flex: 1 }}
+                            onPress={() => exportInstallationPvPDF(pv)}
+                          />
+                          <Button
+                            title="Imprimer"
+                            variant="secondary"
+                            style={{ flex: 1 }}
+                            onPress={() => printInstallationPv(pv)}
+                          />
+                        </View>
                       </View>
                     );
                   })
@@ -282,15 +306,28 @@ export default function InstallationPvModal({
                     <Text style={s.savedMeta}>
                       Signé par {lastSavedPv.client_nom} ({checkedCount}/{INSTALLATION_CHECKLIST_ITEMS.length} validés)
                     </Text>
+                    {!!lastSavedPv.integrity_hash && (
+                      <Text style={[s.savedMeta, { fontSize: 11 }]} numberOfLines={1}>
+                        SHA-256 : {String(lastSavedPv.integrity_hash).slice(0, 20)}…
+                      </Text>
+                    )}
                   </View>
 
                   <SignaturePreview signature={lastSavedPv.signature} height={125} />
 
-                  <Button
-                    title="Exporter le PV signé (PDF)"
-                    style={{ marginTop: 14 }}
-                    onPress={() => exportInstallationPvPDF(lastSavedPv)}
-                  />
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
+                    <Button
+                      title="Télécharger PDF"
+                      style={{ flex: 1 }}
+                      onPress={() => exportInstallationPvPDF(lastSavedPv)}
+                    />
+                    <Button
+                      title="Imprimer"
+                      variant="secondary"
+                      style={{ flex: 1 }}
+                      onPress={() => printInstallationPv(lastSavedPv)}
+                    />
+                  </View>
                   <Button
                     title="Remplir un autre PV"
                     variant="secondary"

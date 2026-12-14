@@ -20,6 +20,7 @@ import {
 import { colors } from '../../../theme/colors';
 import { radius } from '../../../theme/spacing';
 import { useThemeStyles } from '../../../theme/useThemeStyles';
+import PrivacyPolicyModal from '../../../components/PrivacyPolicyModal';
 
 export default function LoginScreen({ onShowOnboarding }) {
   s = useThemeStyles(makeSForTheme);
@@ -29,6 +30,8 @@ export default function LoginScreen({ onShowOnboarding }) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [slowWake, setSlowWake] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -40,6 +43,15 @@ export default function LoginScreen({ onShowOnboarding }) {
       mounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!loading) {
+      setSlowWake(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setSlowWake(true), 4000);
+    return () => clearTimeout(timer);
+  }, [loading]);
 
   const submit = async () => {
     const candidates = resolveLoginCandidates(email);
@@ -138,7 +150,13 @@ export default function LoginScreen({ onShowOnboarding }) {
           )}
         </TouchableOpacity>
 
-        {loading && <Text style={s.loadingHint}>Connexion au serveur en cours...</Text>}
+        {loading && (
+          <Text style={s.loadingHint}>
+            {slowWake
+              ? "Réveil du serveur en cours (jusqu'à 30–45 s au premier démarrage)..."
+              : 'Connexion au serveur en cours...'}
+          </Text>
+        )}
 
         {onShowOnboarding && (
           <TouchableOpacity
@@ -151,7 +169,18 @@ export default function LoginScreen({ onShowOnboarding }) {
             </Text>
           </TouchableOpacity>
         )}
+
+        <TouchableOpacity
+          style={{ marginTop: 8, paddingVertical: 4, alignItems: 'center' }}
+          onPress={() => setPrivacyOpen(true)}
+          activeOpacity={0.7}
+        >
+          <Text style={{ color: colors.textMuted, fontSize: 12, fontWeight: '600', textDecorationLine: 'underline' }}>
+            Politique de confidentialité &amp; données
+          </Text>
+        </TouchableOpacity>
       </View>
+      <PrivacyPolicyModal visible={privacyOpen} onClose={() => setPrivacyOpen(false)} />
     </KeyboardAvoidingView>
   );
 }

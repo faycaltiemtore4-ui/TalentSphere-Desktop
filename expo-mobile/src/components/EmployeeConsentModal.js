@@ -17,10 +17,13 @@ import SignaturePad, { SignaturePreview } from './ui/SignaturePad';
 import Badge from './ui/Badge';
 import Button from './ui/Button';
 import {
+  CLAUSES_VERSION,
   EMPLOYEE_CONSENT_CLAUSES,
   fetchEmployeeConsent,
   saveEmployeeConsent,
+  syncPendingComplianceRecords,
   exportEmployeeConsentPDF,
+  printEmployeeConsent,
 } from '../utils/complianceStore';
 import { colors } from '../theme/colors';
 import { radius } from '../theme/spacing';
@@ -44,7 +47,9 @@ export default function EmployeeConsentModal({ visible, user, entLabel = '', onC
     let active = true;
     setLoading(true);
     setScrollEnabled(true);
-    fetchEmployeeConsent(user)
+    syncPendingComplianceRecords(user)
+      .catch(() => {})
+      .then(() => fetchEmployeeConsent(user))
       .then((res) => {
         if (!active) return;
         setRecord(res);
@@ -129,22 +134,41 @@ export default function EmployeeConsentModal({ visible, user, entLabel = '', onC
                   <View style={s.signedCard}>
                     <View style={s.signedTop}>
                       <Text style={s.signedTitle}>Consentement validé et signé</Text>
-                      <Badge label="Signé" tone="success" />
+                      <View style={{ flexDirection: 'row', gap: 6 }}>
+                        <Badge
+                          label={record.synced === false ? 'En attente' : 'Serveur'}
+                          tone={record.synced === false ? 'warning' : 'info'}
+                        />
+                        <Badge label="Signé" tone="success" />
+                      </View>
                     </View>
                     <Text style={s.signedMeta}>Signataire : {record.nom_complet}</Text>
                     <Text style={s.signedDate}>
-                      Date : {record.signed_at ? new Date(record.signed_at).toLocaleString('fr-FR') : '—'}
+                      Date : {record.signed_at ? new Date(record.signed_at).toLocaleString('fr-FR') : '—'} • v{record.clauses_version || CLAUSES_VERSION}
                     </Text>
+                    {!!record.integrity_hash && (
+                      <Text style={[s.signedDate, { fontSize: 11 }]} numberOfLines={1}>
+                        SHA-256 : {String(record.integrity_hash).slice(0, 20)}…
+                      </Text>
+                    )}
                   </View>
 
                   <Text style={s.label}>Signature enregistrée</Text>
                   <SignaturePreview signature={record.signature} height={130} />
 
-                  <Button
-                    title="Exporter mon attestation PDF"
-                    style={{ marginTop: 14 }}
-                    onPress={() => exportEmployeeConsentPDF(record)}
-                  />
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
+                    <Button
+                      title="Télécharger PDF"
+                      style={{ flex: 1 }}
+                      onPress={() => exportEmployeeConsentPDF(record)}
+                    />
+                    <Button
+                      title="Imprimer"
+                      variant="secondary"
+                      style={{ flex: 1 }}
+                      onPress={() => printEmployeeConsent(record)}
+                    />
+                  </View>
                   <Button
                     title="Mettre à jour / Re-signer"
                     variant="secondary"

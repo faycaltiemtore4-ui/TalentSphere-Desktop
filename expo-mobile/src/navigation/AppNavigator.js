@@ -228,7 +228,7 @@ export default function AppNavigator() {
   const isEmployee = user?.role === ROLES.EMPLOYE;
   const hasExplicitQr = isAllowed(ACCESS.moduleQrcode, ctx);
   const canEmployeeUseQr = isEmployee && hasExplicitQr;
-  const allowEmployeeQrFallback = isEmployee && (hasExplicitQr || (ctx.modules || []).length === 0);
+  const allowEmployeeQrFallback = canEmployeeUseQr;
 
   const visibleSpaces = useMemo(
     () =>

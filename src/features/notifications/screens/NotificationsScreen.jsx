@@ -15,6 +15,7 @@ import { pointagesApi } from '../../pointages/api';
 import { employesApi } from '../../employes/api';
 import { useEntreprises } from '../../entreprises/hooks';
 import { useAuth } from '../../../hooks/useAuth';
+import { useScope as useAuthScope } from '../../../hooks/useScope';
 import { usePermission } from '../../../hooks/usePermission';
 import { useNotifications } from '../../../context/NotificationContext';
 import { useScope, useResolvedEntId } from '../../../context/ScopeContext';
@@ -60,7 +61,14 @@ function formatDateTime(raw) {
 
 export default function NotificationsScreen() {
   const { user } = useAuth();
+  const { siteIds, isRestrictedToSites } = useAuthScope();
+  const allowedSiteSet = useMemo(
+    () => (isRestrictedToSites && Array.isArray(siteIds) ? new Set(siteIds.map(String)) : null),
+    [isRestrictedToSites, siteIds]
+  );
   const isSuperAdmin = user?.role === ROLES.SUPERADMIN;
+  const isAdmin = user?.role === ROLES.ADMIN;
+  const canViewAuditLogs = isSuperAdmin || isAdmin;
   const notifCtx = useNotifications();
   const { selectEntreprise } = useScope();
   const entreprises = useEntreprises();
@@ -138,7 +146,7 @@ export default function NotificationsScreen() {
   });
 
   const adminLogs = useQuery({
-    queryKey: ['admin-audit-logs'],
+    queryKey: ['admin-audit-logs', user?.role, selectedEntId || 'all'],
     queryFn: async () => {
       try {
         return await pointagesApi.logs();
@@ -146,7 +154,7 @@ export default function NotificationsScreen() {
         return [];
       }
     },
-    enabled: isSuperAdmin,
+    enabled: canViewAuditLogs,
     retry: false,
   });
 
@@ -157,6 +165,16 @@ export default function NotificationsScreen() {
           String(e.id),
           [e.prenom, e.nom].filter(Boolean).join(' '),
         ])
+      ),
+    [employes.data]
+  );
+
+  const empSiteMap = useMemo(
+    () =>
+      Object.fromEntries(
+        (employes.data || [])
+          .filter((e) => e.site_id != null)
+          .map((e) => [String(e.id), String(e.site_id)])
       ),
     [employes.data]
   );
@@ -187,9 +205,12 @@ export default function NotificationsScreen() {
       if (selectedEntId && p.entreprise_id && String(p.entreprise_id) !== String(selectedEntId)) {
         return false;
       }
+      if (allowedSiteSet && (!p.site_id || !allowedSiteSet.has(String(p.site_id)))) {
+        return false;
+      }
       return isTerminalOffline(p);
     });
-  }, [canSeeTerminals, pointeuses.data, selectedEntId]);
+  }, [canSeeTerminals, pointeuses.data, selectedEntId, allowedSiteSet]);
 
   const scopedPointages = useMemo(() => {
     if (!canSeePointages) return [];
@@ -197,13 +218,17 @@ export default function NotificationsScreen() {
       if (selectedEntId && pt.entreprise_id && String(pt.entreprise_id) !== String(selectedEntId)) {
         return false;
       }
+      if (allowedSiteSet) {
+        const ptSite = pt.site_id ?? empSiteMap[String(pt.employe_id)];
+        if (!ptSite || !allowedSiteSet.has(String(ptSite))) return false;
+      }
       if (cutoffTs > 0) {
         const ts = getPointageTs(pt);
         if (ts !== null && ts < cutoffTs) return false;
       }
       return true;
     });
-  }, [canSeePointages, pointages.data, selectedEntId, cutoffTs]);
+  }, [canSeePointages, pointages.data, selectedEntId, allowedSiteSet, empSiteMap, cutoffTs]);
 
   const recentLates = useMemo(
     () =>
@@ -249,7 +274,7 @@ export default function NotificationsScreen() {
   const refreshAll = () => {
     if (canSeeTerminals) pointeuses.refetch();
     if (canSeePointages) pointages.refetch();
-    if (isSuperAdmin) adminLogs.refetch();
+    if (canViewAuditLogs) adminLogs.refetch();
   };
 
   const prefItems = [
@@ -326,7 +351,7 @@ export default function NotificationsScreen() {
                 tone={browserPerm === 'granted' ? 'success' : browserPerm === 'denied' ? 'danger' : 'neutral'}
               />
             )}
-            {(canSeeTerminals || canSeePointages || isSuperAdmin) && (
+            {(canSeeTerminals || canSeePointages || canViewAuditLogs) && (
               <button
                 type="button"
                 className="icon-btn"
@@ -618,7 +643,7 @@ export default function NotificationsScreen() {
         </>
       )}
 
-      {isSuperAdmin && (
+      {(isSuperAdmin || (isAdmin && logsList.length > 0)) && (
         <Card style={{ marginTop: 16 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

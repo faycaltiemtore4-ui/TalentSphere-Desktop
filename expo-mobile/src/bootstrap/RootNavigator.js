@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
+import { AppState } from 'react-native';
 import { useAuth } from '../hooks/useAuth';
 import SplashScreen from '../features/auth/screens/SplashScreen';
 import OnboardingScreen from '../features/auth/screens/OnboardingScreen';
 import LoginScreen from '../features/auth/screens/LoginScreen';
 import AppNavigator from '../navigation/AppNavigator';
+import { syncPendingComplianceRecords } from '../utils/complianceStore';
 import {
   hasSeenAppOnboarding,
   markAppOnboardingSeen,
@@ -26,6 +28,17 @@ export default function RootNavigator() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!token || !user) return undefined;
+    syncPendingComplianceRecords(user).catch(() => {});
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        syncPendingComplianceRecords(user).catch(() => {});
+      }
+    });
+    return () => sub?.remove?.();
+  }, [token, user]);
 
   if (isLoading || !onboardingChecked) return <SplashScreen />;
 

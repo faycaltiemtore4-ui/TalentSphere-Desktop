@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../../../hooks/useAuth';
 import {
@@ -8,6 +8,7 @@ import {
 } from '../../../utils/employeeAccount';
 import { colors } from '../../../theme/colors';
 import PWAInstallButton from '../../../components/PWAInstallButton';
+import PrivacyPolicyModal from '../../../components/PrivacyPolicyModal';
 
 export default function LoginScreen({ onShowOnboarding }) {
   const { login } = useAuth();
@@ -15,7 +16,18 @@ export default function LoginScreen({ onShowOnboarding }) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [slowWake, setSlowWake] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!loading) {
+      setSlowWake(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setSlowWake(true), 4000);
+    return () => clearTimeout(timer);
+  }, [loading]);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -165,7 +177,9 @@ export default function LoginScreen({ onShowOnboarding }) {
 
         {loading && (
           <p style={{ textAlign: 'center', color: colors.textMuted, marginTop: 14, fontSize: 13.5 }}>
-            Connexion au serveur en cours...
+            {slowWake
+              ? "Réveil du serveur en cours (jusqu'à 30–45 s au premier démarrage)..."
+              : 'Connexion au serveur en cours...'}
           </p>
         )}
 
@@ -190,8 +204,29 @@ export default function LoginScreen({ onShowOnboarding }) {
           </button>
         )}
 
+        <button
+          type="button"
+          onClick={() => setPrivacyOpen(true)}
+          style={{
+            width: '100%',
+            marginTop: 6,
+            padding: '6px 10px',
+            background: 'none',
+            border: 'none',
+            color: colors.textMuted,
+            fontSize: 12,
+            fontWeight: 600,
+            cursor: 'pointer',
+            textAlign: 'center',
+            textDecoration: 'underline',
+          }}
+        >
+          Politique de confidentialité &amp; protection des données
+        </button>
+
         <PWAInstallButton variant="card" />
       </div>
+      <PrivacyPolicyModal visible={privacyOpen} onClose={() => setPrivacyOpen(false)} />
     </div>
   );
 }

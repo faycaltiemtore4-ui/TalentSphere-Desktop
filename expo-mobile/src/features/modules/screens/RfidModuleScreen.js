@@ -22,11 +22,13 @@ import { employesApi } from '../../employes/api';
 import PointeusesScreen from '../../pointeuses/screens/PointeusesScreen';
 import PointagesScreen from '../../pointages/screens/PointagesScreen';
 import { useAuth } from '../../../hooks/useAuth';
+import { useScope as useAuthScope } from '../../../hooks/useScope';
 import { usePermission } from '../../../hooks/usePermission';
 import { PERMISSIONS, NIVEAU } from '../../../config/permissions';
 import { ROLES } from '../../../config/roles';
 import { useScope, useResolvedEntId } from '../../../context/ScopeContext';
 import ModuleScopeBar from '../../../components/ModuleScopeBar';
+import { exportToCSV, exportToPDF, printTableDocument } from '../../../utils/exportReports';
 import Card from '../../../components/ui/Card';
 import Badge from '../../../components/ui/Badge';
 import Button from '../../../components/ui/Button';
@@ -90,6 +92,11 @@ export default function RfidModuleScreen({
 
   const qc = useQueryClient();
   const { user } = useAuth();
+  const { siteIds, isRestrictedToSites } = useAuthScope();
+  const allowedSiteSet = useMemo(
+    () => (isRestrictedToSites && Array.isArray(siteIds) ? new Set(siteIds.map(String)) : null),
+    [isRestrictedToSites, siteIds]
+  );
   const isGlobal = [ROLES.SUPERADMIN, ROLES.TECHNICIEN].includes(user?.role);
   const canWriteEmployes = usePermission(PERMISSIONS.GERER_EMPLOYES, NIVEAU.ECRITURE);
   const { selectedSiteId, selectedDeptId } = useScope();
@@ -159,11 +166,12 @@ export default function RfidModuleScreen({
       if (pType !== 'rfid') return false;
       if (p.entreprise_id && !subscribedEntIds.has(String(p.entreprise_id))) return false;
       if (effectiveEntId && String(p.entreprise_id) !== String(effectiveEntId)) return false;
+      if (allowedSiteSet && (!p.site_id || !allowedSiteSet.has(String(p.site_id)))) return false;
       if (selectedSiteId && String(p.site_id) !== String(selectedSiteId)) return false;
       if (selectedDeptId && String(p.departement_id) !== String(selectedDeptId)) return false;
       return true;
     });
-  }, [pointeusesQuery.data, subscribedEntIds, effectiveEntId, selectedSiteId, selectedDeptId]);
+  }, [pointeusesQuery.data, subscribedEntIds, effectiveEntId, allowedSiteSet, selectedSiteId, selectedDeptId]);
 
   const scopedEmployees = useMemo(() => {
     const raw = Array.isArray(employesQuery.data) ? employesQuery.data : [];
@@ -171,11 +179,17 @@ export default function RfidModuleScreen({
       if (emp.actif === false || emp.archive === true) return false;
       if (emp.entreprise_id && !subscribedEntIds.has(String(emp.entreprise_id))) return false;
       if (effectiveEntId && String(emp.entreprise_id) !== String(effectiveEntId)) return false;
+      if (allowedSiteSet && (!emp.site_id || !allowedSiteSet.has(String(emp.site_id)))) return false;
       if (selectedSiteId && String(emp.site_id) !== String(selectedSiteId)) return false;
       if (selectedDeptId && String(emp.departement_id) !== String(selectedDeptId)) return false;
       return true;
     });
-  }, [employesQuery.data, subscribedEntIds, effectiveEntId, selectedSiteId, selectedDeptId]);
+  }, [employesQuery.data, subscribedEntIds, effectiveEntId, allowedSiteSet, selectedSiteId, selectedDeptId]);
+
+  const allowedReaderSerials = useMemo(
+    () => new Set(rfidReaders.map((r) => String(r.serial || '').trim()).filter(Boolean)),
+    [rfidReaders]
+  );
 
   const recentRfidEvents = useMemo(() => {
     const items = Array.isArray(recentRfidQuery.data?.items) ? recentRfidQuery.data.items : [];
@@ -190,6 +204,13 @@ export default function RfidModuleScreen({
   const unknownBadgeUids = useMemo(() => {
     const seen = new Map();
     for (const pt of recentRfidEvents) {
+      if (allowedSiteSet) {
+        const serial = String(pt.serial_pointeuse || pt.pointeuse_serial || '').trim();
+        const ptSite = pt.site_id;
+        const matchesSite = ptSite && allowedSiteSet.has(String(ptSite));
+        const matchesReader = serial && allowedReaderSerials.has(serial);
+        if (!matchesSite && !matchesReader) continue;
+      }
       const uid = normalizeUid(pt.rfid_uid || pt.badge_uid || pt.uid);
       if (!uid || assignedUidSet.has(uid)) continue;
       if (!seen.has(uid)) {
@@ -201,7 +222,7 @@ export default function RfidModuleScreen({
       }
     }
     return Array.from(seen.values());
-  }, [recentRfidEvents, assignedUidSet]);
+  }, [recentRfidEvents, assignedUidSet, allowedSiteSet, allowedReaderSerials]);
 
   const lastScanByEmpId = useMemo(() => {
     const map = {};
@@ -470,6 +491,22 @@ export default function RfidModuleScreen({
       return true;
     });
 
+    const badgeHeaders = ['Employé', 'Matricule', 'Entreprise', 'Site', 'Département', 'UID Badge', 'Statut Badge', 'Dernier passage RFID'];
+    const buildBadgeRows = () =>
+      filteredEmployees.map((emp) => {
+        const st = getBadgeStatus(emp);
+        return [
+          [emp.prenom, emp.nom].filter(Boolean).join(' ') || `#${emp.id}`,
+          emp.matricule || '',
+          emp.entreprise_nom || entMap[String(emp.entreprise_id)] || '',
+          emp.site_nom || '',
+          emp.departement_nom || '',
+          getBadgeUid(emp) || '—',
+          BADGE_STATUS_META[st]?.label || st,
+          lastScanByEmpId[String(emp.id)] ? formatDateTime(lastScanByEmpId[String(emp.id)]) : '—',
+        ];
+      });
+
     return (
       <View style={s.container}>
         <ScrollView
@@ -489,6 +526,48 @@ export default function RfidModuleScreen({
           <Text style={s.muted}>
             {activeBadgesCount} actif(s) · {blockedBadges.length} bloqué(s) · {unbadgedEmployees.length} sans badge
           </Text>
+
+          <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
+            <TouchableOpacity
+              style={[s.miniBtn, { paddingVertical: 7, paddingHorizontal: 10 }, filteredEmployees.length === 0 && { opacity: 0.5 }]}
+              disabled={filteredEmployees.length === 0}
+              onPress={() => exportToCSV('badges_rfid.csv', badgeHeaders, buildBadgeRows())}
+            >
+              <Ionicons name="document-text-outline" size={14} color={colors.success} />
+              <Text style={s.miniBtnText}>CSV</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[s.miniBtn, { paddingVertical: 7, paddingHorizontal: 10 }, filteredEmployees.length === 0 && { opacity: 0.5 }]}
+              disabled={filteredEmployees.length === 0}
+              onPress={() =>
+                exportToPDF({
+                  title: 'Annuaire des Badges RFID',
+                  subtitle: `${filteredEmployees.length} employé(s) · ${activeBadgesCount} actif(s) · ${blockedBadges.length} bloqué(s)`,
+                  filename: 'badges_rfid.pdf',
+                  headers: badgeHeaders,
+                  rows: buildBadgeRows(),
+                })
+              }
+            >
+              <Ionicons name="download-outline" size={14} color={colors.danger} />
+              <Text style={s.miniBtnText}>PDF</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[s.miniBtn, { paddingVertical: 7, paddingHorizontal: 10 }, filteredEmployees.length === 0 && { opacity: 0.5 }]}
+              disabled={filteredEmployees.length === 0}
+              onPress={() =>
+                printTableDocument({
+                  title: 'Annuaire des Badges RFID',
+                  subtitle: `${filteredEmployees.length} employé(s) · ${activeBadgesCount} actif(s) · ${blockedBadges.length} bloqué(s)`,
+                  headers: badgeHeaders,
+                  rows: buildBadgeRows(),
+                })
+              }
+            >
+              <Ionicons name="print-outline" size={14} color={colors.primary} />
+              <Text style={s.miniBtnText}>Imprimer</Text>
+            </TouchableOpacity>
+          </View>
 
           <View style={{ marginTop: 10 }}>
             <ModuleScopeBar

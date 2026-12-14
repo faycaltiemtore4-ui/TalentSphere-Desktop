@@ -4,6 +4,7 @@ import {
   FileSpreadsheet,
   FileText,
   Table2,
+  Printer,
   RefreshCw,
   Calculator,
   CheckCircle2,
@@ -21,8 +22,9 @@ import { employesApi } from '../../employes/api';
 import { useEntreprises } from '../../entreprises/hooks';
 import { usePermission } from '../../../hooks/usePermission';
 import { useAuth } from '../../../hooks/useAuth';
+import { useScope as useAuthScope } from '../../../hooks/useScope';
 import { PERMISSIONS, NIVEAU } from '../../../config/permissions';
-import { exportToCSV, exportToPDF, exportToXLSX } from '../../../utils/exportReports';
+import { exportToCSV, exportToPDF, exportToXLSX, printTableDocument } from '../../../utils/exportReports';
 import { useScope, useResolvedEntId } from '../../../context/ScopeContext';
 import ModuleScopeBar from '../../../components/ModuleScopeBar';
 import Card from '../../../components/ui/Card';
@@ -618,6 +620,12 @@ export default function RapportsScreen() {
     return map;
   }, [tasksList]);
 
+  const { siteIds, isRestrictedToSites } = useAuthScope();
+  const allowedSiteSet = useMemo(
+    () => (isRestrictedToSites && Array.isArray(siteIds) ? new Set(siteIds.map(String)) : null),
+    [isRestrictedToSites, siteIds]
+  );
+
   // Daily enriched rows
   const dailyRowsAll = useMemo(() => {
     const rawRows = (report.data || []).filter(
@@ -626,8 +634,9 @@ export default function RapportsScreen() {
     return rawRows
       .filter((r) => {
         const empRec = r.employe_id ? empLookup[String(r.employe_id)] : null;
+        const rSite = r.site_id ?? empRec?.site_id;
+        if (allowedSiteSet && (!rSite || !allowedSiteSet.has(String(rSite)))) return false;
         if (selectedSiteId) {
-          const rSite = r.site_id ?? empRec?.site_id;
           if (String(rSite || '') !== String(selectedSiteId)) return false;
         }
         if (selectedDeptId) {
@@ -677,6 +686,7 @@ export default function RapportsScreen() {
   }, [
     report.data,
     empLookup,
+    allowedSiteSet,
     selectedSiteId,
     selectedDeptId,
     horairesById,
@@ -719,6 +729,7 @@ export default function RapportsScreen() {
     const activeEmps = (empLookupQuery.data || []).filter((emp) => {
       if (emp.statut === 'inactif' || emp.statut === 'archive' || emp.archive) return false;
       if (entrepriseId && String(emp.entreprise_id) !== String(entrepriseId)) return false;
+      if (allowedSiteSet && (!emp.site_id || !allowedSiteSet.has(String(emp.site_id)))) return false;
       if (selectedSiteId && String(emp.site_id || '') !== String(selectedSiteId)) return false;
       if (selectedDeptId && String(emp.departement_id || '') !== String(selectedDeptId)) return false;
       return true;
@@ -742,6 +753,7 @@ export default function RapportsScreen() {
     viewMode,
     empLookupQuery.data,
     entrepriseId,
+    allowedSiteSet,
     selectedSiteId,
     selectedDeptId,
     periodDates,
@@ -1094,6 +1106,45 @@ export default function RapportsScreen() {
           >
             <FileText size={16} color={colors.danger} />
             <span>PDF</span>
+          </button>
+          <button
+            type="button"
+            disabled={activeRowsCount === 0}
+            onClick={() =>
+              viewMode === 'daily'
+                ? printTableDocument({
+                    title: `Rapport Présences & Retenues — ${date}`,
+                    subtitle: `Présents : ${dailyPresents} | Retards : ${dailyRetards} (${dailyRetardMinTotal} min) | Absents : ${dailyAbsents} | Bonus fériés : ${dailyBonusStr} | Retenues : ${dailyRetenuesStr}`,
+                    headers: exportDailyHeaders,
+                    rows: exportDailyRows,
+                    footerRow: exportDailyFooter,
+                  })
+                : printTableDocument({
+                    title: `Synthèse Paie & Présences — ${periodFrom} au ${periodTo}`,
+                    subtitle: `Employés : ${periodFiltered.length} | Heures : ${periodTotalHours}h (sup. ${periodTotalOvertimeHours}h) | Bonus : ${periodBonusSupStr} | Retenues : ${periodRetenuesStr} | Net estimé : ${periodNetStr}`,
+                    headers: exportPeriodHeaders,
+                    rows: exportPeriodRows,
+                    footerRow: exportPeriodFooter,
+                    orientation: 'landscape',
+                  })
+            }
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '8px 12px',
+              borderRadius: 8,
+              border: `1px solid ${colors.border}`,
+              backgroundColor: colors.card,
+              color: colors.text,
+              fontSize: 13,
+              fontWeight: 600,
+              cursor: activeRowsCount === 0 ? 'not-allowed' : 'pointer',
+              opacity: activeRowsCount === 0 ? 0.5 : 1,
+            }}
+          >
+            <Printer size={16} color={colors.primary} />
+            <span>Imprimer</span>
           </button>
           {viewMode === 'daily' && canManagePresences && (
             <button

@@ -4,11 +4,13 @@ import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as XLSX from 'xlsx';
 
-function escapeHtml(val) {
+export function escapeHtml(val) {
   return String(val ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 export async function exportToCSV(filename, headers, rows) {
@@ -100,12 +102,11 @@ export async function exportToXLSX({
   }
 }
 
-export async function exportToPDF({
+function buildTableHtml({
   title,
   subtitle,
-  filename,
-  headers,
-  rows,
+  headers = [],
+  rows = [],
   orientation = 'auto',
   footerRow = null,
 }) {
@@ -152,6 +153,18 @@ export async function exportToPDF({
     </html>
   `;
 
+  return { html, isLandscape };
+}
+
+export async function printHtmlDocument(html) {
+  try {
+    await Print.printAsync({ html });
+  } catch (e) {
+    Alert.alert('Erreur impression', e.message || "Impossible d'imprimer le document");
+  }
+}
+
+export async function exportHtmlToPDF({ html, filename = 'document.pdf', isLandscape = false }) {
   try {
     const { uri } = await Print.printToFileAsync({
       html,
@@ -165,4 +178,29 @@ export async function exportToPDF({
   } catch (e) {
     Alert.alert('Erreur export PDF', e.message || 'Impossible de générer le PDF');
   }
+}
+
+export async function printTableDocument(opts) {
+  const { html } = buildTableHtml(opts);
+  await printHtmlDocument(html);
+}
+
+export async function exportToPDF({
+  title,
+  subtitle,
+  filename,
+  headers,
+  rows,
+  orientation = 'auto',
+  footerRow = null,
+}) {
+  const { html, isLandscape } = buildTableHtml({
+    title,
+    subtitle,
+    headers,
+    rows,
+    orientation,
+    footerRow,
+  });
+  await exportHtmlToPDF({ html, filename, isLandscape });
 }

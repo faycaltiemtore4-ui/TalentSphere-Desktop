@@ -13,10 +13,22 @@ export async function getMobilePosition() {
   const pos = await Location.getCurrentPositionAsync({
     accuracy: Location.Accuracy.High,
   });
+  if (pos?.mocked === true) {
+    throw new Error(
+      'Position GPS simulée détectée (Fake GPS). Désactivez toute application de localisation fictive pour pointer sur site.'
+    );
+  }
+  const accuracy = Math.round(pos?.coords?.accuracy || 0);
+  if (accuracy > 150) {
+    throw new Error(
+      `Signal GPS trop imprécis (${accuracy} m). Rapprochez-vous d'une zone dégagée ou activez la localisation précise et réessayez.`
+    );
+  }
   return {
     latitude: Number(pos.coords.latitude.toFixed(6)),
     longitude: Number(pos.coords.longitude.toFixed(6)),
-    accuracy: Math.round(pos.coords.accuracy || 0),
+    accuracy,
+    is_mocked: Boolean(pos?.mocked),
   };
 }
 

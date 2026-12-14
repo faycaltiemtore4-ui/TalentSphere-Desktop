@@ -5,6 +5,7 @@ import {
   CheckSquare,
   Square,
   Download,
+  Printer,
   History,
   FilePlus2,
   X,
@@ -18,10 +19,13 @@ import SearchableEnterpriseSelect from './ui/SearchableEnterpriseSelect';
 import SignaturePad, { SignaturePreview } from './ui/SignaturePad';
 import Badge from './ui/Badge';
 import {
+  CHECKLIST_VERSION,
   INSTALLATION_CHECKLIST_ITEMS,
   fetchInstallationPvs,
   saveInstallationPv,
+  syncPendingComplianceRecords,
   exportInstallationPvPDF,
+  printInstallationPv,
 } from '../utils/complianceStore';
 import { colors } from '../theme/colors';
 
@@ -86,7 +90,9 @@ export default function InstallationPvModal({
     if (!visible || !canAccess) return;
     let active = true;
     setLoadingList(true);
-    fetchInstallationPvs(entId || '')
+    syncPendingComplianceRecords(user)
+      .catch(() => {})
+      .then(() => fetchInstallationPvs(entId || ''))
       .then((list) => {
         if (active) setPvList(list);
       })
@@ -295,11 +301,22 @@ export default function InstallationPvModal({
                               Équipement : {pv.equipement_serial}
                             </div>
                           )}
+                          {pv.integrity_hash && (
+                            <div style={{ fontSize: 11, color: colors.textMuted, marginTop: 3, fontFamily: 'monospace' }}>
+                              SHA-256 : {String(pv.integrity_hash).slice(0, 18)}… (v{pv.checklist_version || CHECKLIST_VERSION})
+                            </div>
+                          )}
                         </div>
-                        <Badge
-                          label={`${okCount}/${INSTALLATION_CHECKLIST_ITEMS.length} validés`}
-                          tone={okCount === INSTALLATION_CHECKLIST_ITEMS.length ? 'success' : 'info'}
-                        />
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
+                          <Badge
+                            label={`${okCount}/${INSTALLATION_CHECKLIST_ITEMS.length} validés`}
+                            tone={okCount === INSTALLATION_CHECKLIST_ITEMS.length ? 'success' : 'info'}
+                          />
+                          <Badge
+                            label={pv.synced === false ? 'Synchro en attente' : 'Synchronisé'}
+                            tone={pv.synced === false ? 'warning' : 'success'}
+                          />
+                        </div>
                       </div>
 
                       {pv.commentaires && (
@@ -314,29 +331,52 @@ export default function InstallationPvModal({
                         </div>
                       )}
 
-                      <button
-                        type="button"
-                        onClick={() => exportInstallationPvPDF(pv)}
-                        style={{
-                          marginTop: 10,
-                          width: '100%',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: 6,
-                          padding: '9px 12px',
-                          borderRadius: 8,
-                          border: `1px solid ${colors.primary}`,
-                          backgroundColor: colors.card,
-                          color: colors.primary,
-                          fontSize: 13,
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <Download size={15} />
-                        <span>Télécharger le PV en PDF</span>
-                      </button>
+                      <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                        <button
+                          type="button"
+                          onClick={() => exportInstallationPvPDF(pv)}
+                          style={{
+                            flex: 1,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 6,
+                            padding: '9px 12px',
+                            borderRadius: 8,
+                            border: `1px solid ${colors.primary}`,
+                            backgroundColor: colors.card,
+                            color: colors.primary,
+                            fontSize: 13,
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <Download size={15} />
+                          <span>Télécharger PDF</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => printInstallationPv(pv)}
+                          style={{
+                            flex: 1,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 6,
+                            padding: '9px 12px',
+                            borderRadius: 8,
+                            border: `1px solid ${colors.border}`,
+                            backgroundColor: colors.card,
+                            color: colors.text,
+                            fontSize: 13,
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <Printer size={15} />
+                          <span>Imprimer</span>
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
@@ -363,20 +403,42 @@ export default function InstallationPvModal({
               <div style={{ fontSize: 12.5, color: colors.textMuted, marginTop: 4 }}>
                 Signé par <strong>{lastSavedPv.client_nom}</strong> ({checkedCount}/{INSTALLATION_CHECKLIST_ITEMS.length} points validés)
               </div>
+              {lastSavedPv.integrity_hash && (
+                <div style={{ fontSize: 11, color: colors.textMuted, marginTop: 4, fontFamily: 'monospace' }}>
+                  Empreinte SHA-256 : {String(lastSavedPv.integrity_hash).slice(0, 20)}…
+                </div>
+              )}
             </div>
 
             <SignaturePreview dataUrl={lastSavedPv.signature_data_url} height={125} />
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 14 }}>
-              <button
-                type="button"
-                onClick={() => exportInstallationPvPDF(lastSavedPv)}
-                className="btn"
-                style={{ backgroundColor: colors.primary }}
-              >
-                <Download size={16} />
-                <span>Télécharger le PV signé (PDF)</span>
-              </button>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => exportInstallationPvPDF(lastSavedPv)}
+                  className="btn"
+                  style={{ flex: 1, minWidth: 160, backgroundColor: colors.primary }}
+                >
+                  <Download size={16} />
+                  <span>Télécharger PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => printInstallationPv(lastSavedPv)}
+                  className="btn"
+                  style={{
+                    flex: 1,
+                    minWidth: 130,
+                    backgroundColor: colors.card,
+                    color: colors.primary,
+                    border: `1px solid ${colors.primary}`,
+                  }}
+                >
+                  <Printer size={16} />
+                  <span>Imprimer</span>
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => {

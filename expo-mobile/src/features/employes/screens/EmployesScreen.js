@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   View,
   Text,
@@ -22,6 +22,7 @@ import { pointeusesApi } from '../../pointeuses/api';
 import { utilisateursApi } from '../../utilisateurs/api';
 import { useEntreprisesWithModules } from '../../entreprises/hooks';
 import { useAuth } from '../../../hooks/useAuth';
+import { useScope as useAuthScope } from '../../../hooks/useScope';
 import { usePermission } from '../../../hooks/usePermission';
 import { useModule } from '../../../hooks/useModule';
 import { ROLES } from '../../../config/roles';
@@ -45,6 +46,7 @@ import Button from '../../../components/ui/Button';
 import { Loading, EmptyState, ErrorState } from '../../../components/feedback/States';
 import { notify, markLocalEntityMutation } from '../../../utils/notifyBus';
 import { isTerminalOnline } from '../../../utils/terminalUtils';
+import { exportToCSV, exportToPDF, printTableDocument } from '../../../utils/exportReports';
 import { colors } from '../../../theme/colors';
 import { spacing, radius } from '../../../theme/spacing';
 import {
@@ -150,6 +152,11 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
   const qc = useQueryClient();
   const authCtx = useAuth();
   const { user } = authCtx;
+  const { siteIds, isRestrictedToSites } = useAuthScope();
+  const allowedSiteSet = useMemo(
+    () => (isRestrictedToSites && Array.isArray(siteIds) ? new Set(siteIds.map(String)) : null),
+    [isRestrictedToSites, siteIds]
+  );
   const { selectedSiteId, selectedDeptId, selectEntreprise } = useScope();
 
   const canReadEmployes = usePermission(PERMISSIONS.GERER_EMPLOYES, NIVEAU.LECTURE);
@@ -158,6 +165,7 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
   const canWriteHoraires = usePermission(PERMISSIONS.GERER_HORAIRES, NIVEAU.ECRITURE);
   const canWriteJoursFeries = usePermission(PERMISSIONS.GERER_JOURS_FERIES, NIVEAU.ECRITURE);
   const canUseBiometrie = useModule('biometrie');
+  const canCreateAccount = isAllowed(ACCESS.creerUtilisateur, authCtx);
 
   const isHrEmployes = sectionMode === 'hr_employes';
   const isHrHoraires = sectionMode === 'hr_horaires';
@@ -254,6 +262,8 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
   const [pauseFin, setPauseFin] = useState('13:00');
   const [selectedDays, setSelectedDays] = useState(['1', '2', '3', '4', '5']);
   const [tolerance, setTolerance] = useState('15');
+  const [horaireDateDebut, setHoraireDateDebut] = useState('');
+  const [horaireDateFin, setHoraireDateFin] = useState('');
 
   const [ferieNom, setFerieNom] = useState('');
   const [ferieDate, setFerieDate] = useState('');
@@ -516,6 +526,8 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
     setPauseFin('13:00');
     setSelectedDays(['1', '2', '3', '4', '5']);
     setTolerance('15');
+    setHoraireDateDebut('');
+    setHoraireDateFin('');
     setApplyHoraireExisting(false);
   };
 
@@ -544,6 +556,8 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
         .filter(Boolean)
     );
     setTolerance(String(h.tolerance_retard_min ?? 15));
+    setHoraireDateDebut(h.date_debut ? String(h.date_debut).slice(0, 10) : '');
+    setHoraireDateFin(h.date_fin ? String(h.date_fin).slice(0, 10) : '');
     setApplyHoraireExisting(false);
     setModalOpen(true);
   };
@@ -592,6 +606,8 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
         .filter(Boolean)
     );
     setTolerance(String(h.tolerance_retard_min ?? 15));
+    setHoraireDateDebut(h.date_debut ? String(h.date_debut).slice(0, 10) : '');
+    setHoraireDateFin(h.date_fin ? String(h.date_fin).slice(0, 10) : '');
     setApplyHoraireExisting(false);
     setModalOpen(true);
   };
@@ -600,8 +616,11 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
   useEffect(() => {
     if (!modalOpen || subTab !== 'employes' || editingEmp) return;
     if (siteAutoInit) return;
-    const sites = sitesForForm.data;
-    if (!Array.isArray(sites)) return;
+    const rawSites = sitesForForm.data;
+    if (!Array.isArray(rawSites)) return;
+    const sites = allowedSiteSet
+      ? rawSites.filter((st) => allowedSiteSet.has(String(st.id)))
+      : rawSites;
     if (selectedSiteId && sites.some((st) => String(st.id) === String(selectedSiteId))) {
       setSiteId(String(selectedSiteId));
     } else {
@@ -609,7 +628,7 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
       setSiteId(latestSiteId || '');
     }
     setSiteAutoInit(true);
-  }, [modalOpen, subTab, editingEmp, siteAutoInit, sitesForForm.data, selectedSiteId]);
+  }, [modalOpen, subTab, editingEmp, siteAutoInit, sitesForForm.data, selectedSiteId, allowedSiteSet]);
 
   // Auto-sélection de l'horaire affilié au département sélectionné (ou au site en repli)
   useEffect(() => {
@@ -771,6 +790,17 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
     mutationFn: (id) => employesApi.remove(id),
     onSuccess: (_, id) => {
       qc.invalidateQueries({ queryKey: ['employes'] });
+      qc.invalidateQueries({ queryKey: ['empreintes', id] });
+      qc.invalidateQueries({ queryKey: ['mobile-enroll-emps'] });
+      qc.invalidateQueries({ queryKey: ['rfid-badges-employes'] });
+      qc.invalidateQueries({ queryKey: ['employes-lookup'] });
+      qc.invalidateQueries({ queryKey: ['pointeuses'] });
+      qc.invalidateQueries({ queryKey: ['pointeuses-for-enrol'] });
+      qc.invalidateQueries({ queryKey: ['pointeuse-empreintes'] });
+      if (enrolEmp && String(enrolEmp.id) === String(id)) {
+        setEnrolEmp(null);
+        setEnrolInfo(null);
+      }
       setModalOpen(false);
       resetForm();
       markLocalEntityMutation('employe', id);
@@ -878,6 +908,8 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
       setModalOpen(false);
       setEditingHoraire(null);
       setHoraireNom('');
+      setHoraireDateDebut('');
+      setHoraireDateFin('');
       setApplyHoraireExisting(false);
       const baseTitle = vars.id ? 'Horaire modifié' : 'Horaire créé';
       const title =
@@ -1019,6 +1051,9 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
     if (filterEntrepriseId && String(emp.entreprise_id) !== String(filterEntrepriseId)) {
       return false;
     }
+    if (allowedSiteSet && (!emp.site_id || !allowedSiteSet.has(String(emp.site_id)))) {
+      return false;
+    }
     if (selectedSiteId && String(emp.site_id || '') !== String(selectedSiteId)) {
       return false;
     }
@@ -1157,12 +1192,14 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
       return;
     }
     const targetEnt = entById[String(importEntId)];
-    const sitesList = sitesForImport.data || [];
+    const sitesList = (sitesForImport.data || []).filter(
+      (st) => !allowedSiteSet || allowedSiteSet.has(String(st.id))
+    );
     const deptsList = deptsForImportEnt.data || [];
     const horList = enrichHorairesWithLocalScope(
       horairesForImport.data || [],
       localHoraireScopeMap
-    );
+    ).filter((h) => !allowedSiteSet || !h.site_id || allowedSiteSet.has(String(h.site_id)));
     const rhDefaults = await getEnterpriseRhSettings(importEntId, targetEnt);
     const runningEmployees = [...(employes.data || [])];
 
@@ -1182,7 +1219,13 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
             (st) => String(st.nom || '').trim().toLowerCase() === row.site.trim().toLowerCase()
           )
         : null;
-      const rowSiteId = siteMatch ? String(siteMatch.id) : importSiteId || '';
+      const fallbackSiteId =
+        importSiteId && (!allowedSiteSet || allowedSiteSet.has(String(importSiteId)))
+          ? importSiteId
+          : allowedSiteSet && sitesList[0]
+            ? String(sitesList[0].id)
+            : '';
+      const rowSiteId = siteMatch ? String(siteMatch.id) : fallbackSiteId;
 
       const deptMatch = row.departement
         ? deptsList.find(
@@ -1312,7 +1355,9 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
   };
 
   const siteNameMap = Object.fromEntries(
-    (sitesForHoraireForm.data || []).map((st) => [String(st.id), st.nom])
+    (sitesForHoraireForm.data || [])
+      .filter((st) => !allowedSiteSet || allowedSiteSet.has(String(st.id)))
+      .map((st) => [String(st.id), st.nom])
   );
   const deptNameMap = Object.fromEntries(
     (deptsForEnt.data || []).map((d) => [String(d.id), d.nom])
@@ -1322,6 +1367,7 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
     horairesList.data || [],
     localHoraireScopeMap
   ).filter((h) => {
+    if (allowedSiteSet && h.site_id && !allowedSiteSet.has(String(h.site_id))) return false;
     if (selectedSiteId && h.site_id && String(h.site_id) !== String(selectedSiteId)) return false;
     if (selectedDeptId && h.departement_id && String(h.departement_id) !== String(selectedDeptId)) return false;
     return true;
@@ -1332,7 +1378,9 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
   );
 
   const availablePointeuses = (pointeuses.data || []).filter(
-    (p) => !enrolEmp?.entreprise_id || String(p.entreprise_id) === String(enrolEmp.entreprise_id)
+    (p) =>
+      (!enrolEmp?.entreprise_id || String(p.entreprise_id) === String(enrolEmp.entreprise_id)) &&
+      (!allowedSiteSet || (p.site_id != null && allowedSiteSet.has(String(p.site_id))))
   );
 
   const enrolEnt = entList.find((ent) => String(ent.id) === String(enrolEmp?.entreprise_id));
@@ -1383,8 +1431,68 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
         </View>
       )}
 
-      {(canAddCurrentTab || (!isBioEnroll && subTab === 'employes' && (canWriteEmployes || canCreateAccount))) && (
+      {(canAddCurrentTab || (!isBioEnroll && subTab === 'employes' && (canWriteEmployes || canCreateAccount || filteredEmployes.length > 0))) && (
         <View style={s.addRow}>
+          {!isBioEnroll && subTab === 'employes' && filteredEmployes.length > 0 && (() => {
+            const empHeaders = ['Nom complet', 'Matricule', 'Poste', 'Site', 'Contrat', 'Téléphone', 'Statut'];
+            const buildEmpRows = () =>
+              filteredEmployes.map((e) => [
+                [e.prenom, e.nom].filter(Boolean).join(' ') || `Employé #${e.id}`,
+                e.matricule || '-',
+                e.poste || '-',
+                e.site_nom || '-',
+                e.type_contrat || '-',
+                e.telephone || '-',
+                isEmpArchived(e) ? 'Archivé' : 'Actif',
+              ]);
+            const subInfo = `${filteredEmployes.length} employé(s) • Exporté le ${new Date().toLocaleDateString('fr-FR')}`;
+            return (
+              <>
+                <TouchableOpacity
+                  style={s.toolBtn}
+                  onPress={() =>
+                    exportToCSV(
+                      `employes_${new Date().toISOString().slice(0, 10)}.csv`,
+                      empHeaders,
+                      buildEmpRows()
+                    )
+                  }
+                >
+                  <Ionicons name="document-text-outline" size={14} color={colors.text} />
+                  <Text style={s.toolBtnText}>CSV</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[s.toolBtn, { borderColor: colors.primary, backgroundColor: colors.primary }]}
+                  onPress={() =>
+                    exportToPDF({
+                      title: 'Liste des employés',
+                      subtitle: subInfo,
+                      filename: `employes_${new Date().toISOString().slice(0, 10)}.pdf`,
+                      headers: empHeaders,
+                      rows: buildEmpRows(),
+                    })
+                  }
+                >
+                  <Ionicons name="download-outline" size={14} color="#fff" />
+                  <Text style={[s.toolBtnText, { color: '#fff' }]}>PDF</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={s.toolBtn}
+                  onPress={() =>
+                    printTableDocument({
+                      title: 'Liste des employés',
+                      subtitle: subInfo,
+                      headers: empHeaders,
+                      rows: buildEmpRows(),
+                    })
+                  }
+                >
+                  <Ionicons name="print-outline" size={14} color={colors.text} />
+                  <Text style={s.toolBtnText}>Imprimer</Text>
+                </TouchableOpacity>
+              </>
+            );
+          })()}
           {!isBioEnroll && subTab === 'employes' && (canWriteEmployes || canCreateAccount) && (
             <TouchableOpacity
               style={[s.toolBtn, { borderColor: colors.infoBorder, backgroundColor: colors.infoSoft }]}
@@ -1780,6 +1888,16 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                             .map((d) => WEEK_DAYS.find((w) => w.num === d)?.label || d)
                             .join(', ')}
                         </Text>
+                        {(h.date_debut || h.date_fin) && (
+                          <Text style={[s.muted, { color: colors.primary, fontWeight: '600', marginTop: 2 }]}>
+                            Validité :{' '}
+                            {h.date_debut && h.date_fin
+                              ? `du ${String(h.date_debut).slice(0, 10)} au ${String(h.date_fin).slice(0, 10)}`
+                              : h.date_debut
+                                ? `à partir du ${String(h.date_debut).slice(0, 10)}`
+                                : `jusqu'au ${String(h.date_fin).slice(0, 10)}`}
+                          </Text>
+                        )}
                       </View>
                       {canWriteHoraires && (
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 0 }}>
@@ -1921,8 +2039,12 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                 const formHoraires = enrichHorairesWithLocalScope(
                   horairesForForm.data || [],
                   localHoraireScopeMap
+                ).filter((h) => !allowedSiteSet || !h.site_id || allowedSiteSet.has(String(h.site_id)));
+                const sortedSites = sortByLatest(
+                  (sitesForForm.data || []).filter(
+                    (st) => !allowedSiteSet || allowedSiteSet.has(String(st.id))
+                  )
                 );
-                const sortedSites = sortByLatest(sitesForForm.data || []);
                 const autoLoginPreview = resolveEmployeeLoginEmail({
                   email,
                   telephone,
@@ -1940,6 +2062,7 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                         entreprises={entList}
                         value={entrepriseId}
                         allowAll={false}
+                        placeholder="Choisir une entreprise..."
                         onChange={(val) => {
                           setEntrepriseId(val);
                           setSiteId('');
@@ -1963,28 +2086,35 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                         </Text>
                       ) : (
                         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.horizList}>
-                          <TouchableOpacity
-                            style={[s.chip, !siteId && s.tabChipActive]}
-                            onPress={() => {
-                              setSiteAutoInit(true);
-                              setSiteId('');
-                              setDeptId('');
-                              if (!editingEmp) {
-                                setHoraireId('');
-                                setAutoMatchedHoraireId('');
-                                setAutoMatchKind('');
-                              }
-                            }}
-                          >
-                            <Text style={[s.tabText, !siteId && s.tabTextActive]}>Aucun</Text>
-                          </TouchableOpacity>
+                          {!allowedSiteSet && (
+                            <TouchableOpacity
+                              style={[s.chip, !siteId && s.tabChipActive]}
+                              onPress={() => {
+                                setSiteAutoInit(true);
+                                setSiteId('');
+                                setDeptId('');
+                                if (!editingEmp) {
+                                  setHoraireId('');
+                                  setAutoMatchedHoraireId('');
+                                  setAutoMatchKind('');
+                                }
+                              }}
+                            >
+                              <Text style={[s.tabText, !siteId && s.tabTextActive]}>Aucun</Text>
+                            </TouchableOpacity>
+                          )}
                           {sortedSites.map((st) => (
                             <TouchableOpacity
                               key={st.id}
                               style={[s.chip, String(siteId) === String(st.id) && s.tabChipActive]}
                               onPress={() => {
                                 setSiteAutoInit(true);
-                                const next = String(siteId) === String(st.id) ? '' : String(st.id);
+                                const next =
+                                  String(siteId) === String(st.id)
+                                    ? allowedSiteSet
+                                      ? String(st.id)
+                                      : ''
+                                    : String(st.id);
                                 setSiteId(next);
                                 setDeptId('');
                                 const { horaire: matched, reason } = findMatchingHoraire(formHoraires, next, '');
@@ -2464,11 +2594,17 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                   jours_semaine: selectedDays.join(','),
                   tolerance_retard_min: tolerance,
                 });
+                const horaireFormSites = (sitesForHoraireForm.data || []).filter(
+                  (st) => !allowedSiteSet || allowedSiteSet.has(String(st.id))
+                );
+                const effectiveHoraireSiteId =
+                  horaireSiteId || (allowedSiteSet && horaireFormSites.length > 0 ? String(horaireFormSites[0].id) : '');
                 const matchingExistingEmps = (employes.data || []).filter((emp) => {
                   if (isEmpArchived(emp)) return false;
+                  if (allowedSiteSet && (!emp.site_id || !allowedSiteSet.has(String(emp.site_id)))) return false;
                   if (horaireEntTarget && String(emp.entreprise_id || '') !== String(horaireEntTarget)) return false;
                   if (horaireDeptId) return String(emp.departement_id || '') === String(horaireDeptId);
-                  if (horaireSiteId) return String(emp.site_id || '') === String(horaireSiteId);
+                  if (effectiveHoraireSiteId) return String(emp.site_id || '') === String(effectiveHoraireSiteId);
                   return false;
                 });
 
@@ -2494,25 +2630,27 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                     <>
                       <Text style={s.label}>Site (facultatif — toute l&apos;entreprise)</Text>
                       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.horizList}>
-                        <TouchableOpacity
-                          style={[s.chip, !horaireSiteId && s.tabChipActive]}
-                          onPress={() => {
-                            setHoraireSiteId('');
-                            setHoraireDeptId('');
-                          }}
-                        >
-                          <Text style={[s.tabText, !horaireSiteId && s.tabTextActive]}>Global</Text>
-                        </TouchableOpacity>
-                        {(sitesForHoraireForm.data || []).map((st) => (
+                        {!allowedSiteSet && (
+                          <TouchableOpacity
+                            style={[s.chip, !effectiveHoraireSiteId && s.tabChipActive]}
+                            onPress={() => {
+                              setHoraireSiteId('');
+                              setHoraireDeptId('');
+                            }}
+                          >
+                            <Text style={[s.tabText, !effectiveHoraireSiteId && s.tabTextActive]}>Global</Text>
+                          </TouchableOpacity>
+                        )}
+                        {horaireFormSites.map((st) => (
                           <TouchableOpacity
                             key={st.id}
-                            style={[s.chip, String(horaireSiteId) === String(st.id) && s.tabChipActive]}
+                            style={[s.chip, String(effectiveHoraireSiteId) === String(st.id) && s.tabChipActive]}
                             onPress={() => {
                               setHoraireSiteId(String(st.id));
                               setHoraireDeptId('');
                             }}
                           >
-                            <Text style={[s.tabText, String(horaireSiteId) === String(st.id) && s.tabTextActive]}>
+                            <Text style={[s.tabText, String(effectiveHoraireSiteId) === String(st.id) && s.tabTextActive]}>
                               {st.nom}
                             </Text>
                           </TouchableOpacity>
@@ -2520,7 +2658,7 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                       </ScrollView>
                     </>
                   )}
-                  {Boolean(horaireSiteId) && (
+                  {Boolean(effectiveHoraireSiteId) && (
                     <>
                       <Text style={s.label}>Département (facultatif)</Text>
                       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.horizList}>
@@ -2578,6 +2716,8 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                     })}
                   </View>
                   <TextInput style={s.input} placeholder="Tolérance retard (minutes)" placeholderTextColor={colors.textMuted} keyboardType="numeric" value={tolerance} onChangeText={setTolerance} />
+                  <TextInput style={s.input} placeholder="Date début validité (AAAA-MM-JJ, facultatif)" placeholderTextColor={colors.textMuted} value={horaireDateDebut} onChangeText={setHoraireDateDebut} />
+                  <TextInput style={s.input} placeholder="Date fin validité (AAAA-MM-JJ, facultatif)" placeholderTextColor={colors.textMuted} value={horaireDateFin} onChangeText={setHoraireDateFin} />
 
                   {matchingExistingEmps.length > 0 && (
                     <TouchableOpacity
@@ -2607,8 +2747,13 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                       if (selectedDays.length === 0) {
                         return Alert.alert('Erreur', 'Sélectionnez au moins un jour');
                       }
-                      const siteObj = (sitesForHoraireForm.data || []).find(
-                        (st) => String(st.id) === String(horaireSiteId)
+                      const debutClean = horaireDateDebut.trim();
+                      const finClean = horaireDateFin.trim();
+                      if (debutClean && finClean && finClean < debutClean) {
+                        return Alert.alert('Erreur', "La date de fin d'horaire doit être postérieure ou égale à la date de début.");
+                      }
+                      const siteObj = horaireFormSites.find(
+                        (st) => String(st.id) === String(effectiveHoraireSiteId)
                       );
                       const deptObj = (deptsForHoraireForm.data || []).find(
                         (d) => String(d.id) === String(horaireDeptId)
@@ -2617,7 +2762,7 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                         id: editingHoraire?.id,
                         payload: {
                           entreprise_id: entTarget,
-                          site_id: horaireSiteId || null,
+                          site_id: effectiveHoraireSiteId || null,
                           departement_id: horaireDeptId || null,
                           nom: horaireNom.trim(),
                           heure_debut: heureDebut.trim(),
@@ -2626,9 +2771,11 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                           pause_fin: pauseFin.trim() || undefined,
                           jours_semaine: selectedDays.join(','),
                           tolerance_retard_min: Math.max(0, Number(tolerance) || 15),
+                          date_debut: debutClean || null,
+                          date_fin: finClean || null,
                         },
                         localScope: {
-                          site_id: horaireSiteId || null,
+                          site_id: effectiveHoraireSiteId || null,
                           departement_id: horaireDeptId || null,
                           site_nom: siteObj?.nom || null,
                           departement_nom: deptObj?.nom || null,
@@ -2727,7 +2874,16 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                   }
                   return null;
                 })()}
-                {!pointeuses.isLoading && availablePointeuses.length === 0 && (
+                {pointeuses.isError && (
+                  <View style={{ padding: 10, backgroundColor: colors.dangerSoft, borderWidth: 1, borderColor: colors.dangerBorder, borderRadius: 8, marginBottom: 10 }}>
+                    <Text style={{ color: colors.dangerText, fontSize: 12, fontWeight: '700' }}>
+                      {pointeuses.error?.status === 403
+                        ? "Droits insuffisants (voir_pointeuses) : votre compte n'a pas accès à la liste des pointeuses. Demandez à l'administrateur d'activer « Voir pointeuses » dans vos droits."
+                        : pointeuses.error?.message || 'Impossible de charger les pointeuses.'}
+                    </Text>
+                  </View>
+                )}
+                {!pointeuses.isLoading && !pointeuses.isError && availablePointeuses.length === 0 && (
                   <Text style={[s.muted, { color: colors.warning, marginBottom: 10 }]}>
                     Aucune pointeuse rattachée à l&apos;entreprise de cet employé.
                   </Text>
@@ -2961,35 +3117,43 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                   <>
                     <Text style={s.label}>Horaire à attribuer</Text>
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.horizList}>
-                      {(horairesForBulk.data || []).map((h) => (
-                        <TouchableOpacity
-                          key={h.id}
-                          style={[s.chip, String(bulkHoraireId) === String(h.id) && s.tabChipActive]}
-                          onPress={() => setBulkHoraireId(String(h.id))}
-                        >
-                          <Text style={[s.tabText, String(bulkHoraireId) === String(h.id) && s.tabTextActive]}>
-                            {h.nom} ({h.heure_debut})
-                          </Text>
-                        </TouchableOpacity>
-                      ))}
+                      {(horairesForBulk.data || [])
+                        .filter((h) => !allowedSiteSet || !h.site_id || allowedSiteSet.has(String(h.site_id)))
+                        .map((h) => (
+                          <TouchableOpacity
+                            key={h.id}
+                            style={[s.chip, String(bulkHoraireId) === String(h.id) && s.tabChipActive]}
+                            onPress={() => setBulkHoraireId(String(h.id))}
+                          >
+                            <Text style={[s.tabText, String(bulkHoraireId) === String(h.id) && s.tabTextActive]}>
+                              {h.nom} ({h.heure_debut})
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
                     </ScrollView>
                   </>
                 )}
 
-                {bulkActionTab === 'affectation' && (
+                {bulkActionTab === 'affectation' && (() => {
+                  const bulkSites = (sitesForBulk.data || []).filter(
+                    (st) => !allowedSiteSet || allowedSiteSet.has(String(st.id))
+                  );
+                  return (
                   <>
                     <Text style={s.label}>Nouveau site</Text>
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.horizList}>
-                      <TouchableOpacity
-                        style={[s.chip, !bulkSiteId && s.tabChipActive]}
-                        onPress={() => {
-                          setBulkSiteId('');
-                          setBulkDeptId('');
-                        }}
-                      >
-                        <Text style={[s.tabText, !bulkSiteId && s.tabTextActive]}>Aucun</Text>
-                      </TouchableOpacity>
-                      {(sitesForBulk.data || []).map((st) => (
+                      {!allowedSiteSet && (
+                        <TouchableOpacity
+                          style={[s.chip, !bulkSiteId && s.tabChipActive]}
+                          onPress={() => {
+                            setBulkSiteId('');
+                            setBulkDeptId('');
+                          }}
+                        >
+                          <Text style={[s.tabText, !bulkSiteId && s.tabTextActive]}>Aucun</Text>
+                        </TouchableOpacity>
+                      )}
+                      {bulkSites.map((st) => (
                         <TouchableOpacity
                           key={st.id}
                           style={[s.chip, String(bulkSiteId) === String(st.id) && s.tabChipActive]}
@@ -3029,7 +3193,8 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                       </>
                     )}
                   </>
-                )}
+                  );
+                })()}
 
                 {bulkActionTab === 'contrat' && (
                   <>
@@ -3100,36 +3265,47 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                   </>
                 )}
 
-                {!!importEntId && (
+                {!!importEntId && (() => {
+                  const importSites = (sitesForImport.data || []).filter(
+                    (st) => !allowedSiteSet || allowedSiteSet.has(String(st.id))
+                  );
+                  const importHoraires = (horairesForImport.data || []).filter(
+                    (h) => !allowedSiteSet || !h.site_id || allowedSiteSet.has(String(h.site_id))
+                  );
+                  const activeImportSiteId =
+                    importSiteId || (allowedSiteSet && importSites[0] ? String(importSites[0].id) : '');
+                  return (
                   <>
                     <Text style={s.label}>Site par défaut (facultatif)</Text>
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.horizList}>
-                      <TouchableOpacity
-                        style={[s.chip, !importSiteId && s.tabChipActive]}
-                        onPress={() => {
-                          setImportSiteId('');
-                          setImportDeptId('');
-                        }}
-                      >
-                        <Text style={[s.tabText, !importSiteId && s.tabTextActive]}>Aucun</Text>
-                      </TouchableOpacity>
-                      {(sitesForImport.data || []).map((st) => (
+                      {!allowedSiteSet && (
+                        <TouchableOpacity
+                          style={[s.chip, !activeImportSiteId && s.tabChipActive]}
+                          onPress={() => {
+                            setImportSiteId('');
+                            setImportDeptId('');
+                          }}
+                        >
+                          <Text style={[s.tabText, !activeImportSiteId && s.tabTextActive]}>Aucun</Text>
+                        </TouchableOpacity>
+                      )}
+                      {importSites.map((st) => (
                         <TouchableOpacity
                           key={st.id}
-                          style={[s.chip, String(importSiteId) === String(st.id) && s.tabChipActive]}
+                          style={[s.chip, String(activeImportSiteId) === String(st.id) && s.tabChipActive]}
                           onPress={() => {
                             setImportSiteId(String(st.id));
                             setImportDeptId('');
                           }}
                         >
-                          <Text style={[s.tabText, String(importSiteId) === String(st.id) && s.tabTextActive]}>
+                          <Text style={[s.tabText, String(activeImportSiteId) === String(st.id) && s.tabTextActive]}>
                             {st.nom}
                           </Text>
                         </TouchableOpacity>
                       ))}
                     </ScrollView>
 
-                    {!!importSiteId && (
+                    {!!activeImportSiteId && (
                       <>
                         <Text style={s.label}>Département par défaut (facultatif)</Text>
                         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.horizList}>
@@ -3162,7 +3338,7 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                       >
                         <Text style={[s.tabText, !importHoraireId && s.tabTextActive]}>Auto</Text>
                       </TouchableOpacity>
-                      {(horairesForImport.data || []).map((h) => (
+                      {importHoraires.map((h) => (
                         <TouchableOpacity
                           key={h.id}
                           style={[s.chip, String(importHoraireId) === String(h.id) && s.tabChipActive]}
@@ -3175,7 +3351,8 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                       ))}
                     </ScrollView>
                   </>
-                )}
+                  );
+                })()}
 
                 <View style={[s.inlineRow, { marginBottom: 10 }]}>
                   <TouchableOpacity
@@ -3393,6 +3570,55 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                 Share.share({ message: msg }).catch(() => {});
               }}
             />
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+              <TouchableOpacity
+                style={[s.toolBtn, { flex: 1, justifyContent: 'center', borderColor: colors.tealBorder, backgroundColor: colors.tealSoft }]}
+                onPress={() => {
+                  if (!createdCredsModal) return;
+                  const list = createdCredsModal.entries?.length
+                    ? createdCredsModal.entries
+                    : [createdCredsModal];
+                  exportToPDF({
+                    title: 'Fiche identifiants de connexion',
+                    subtitle: `${list.length} compte(s) employé • Document confidentiel`,
+                    filename: `identifiants-${new Date().toISOString().slice(0, 10)}.pdf`,
+                    headers: ['Nom complet', 'Identifiant', 'Email technique', 'Mot de passe'],
+                    rows: list.map((it) => [
+                      it.fullName || '-',
+                      it.shortAlias || it.email || '-',
+                      it.email || '-',
+                      it.password || '-',
+                    ]),
+                  });
+                }}
+              >
+                <Ionicons name="download-outline" size={15} color={colors.tealText} />
+                <Text style={[s.toolBtnText, { color: colors.tealText }]}>Télécharger PDF</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[s.toolBtn, { flex: 1, justifyContent: 'center' }]}
+                onPress={() => {
+                  if (!createdCredsModal) return;
+                  const list = createdCredsModal.entries?.length
+                    ? createdCredsModal.entries
+                    : [createdCredsModal];
+                  printTableDocument({
+                    title: 'Fiche identifiants de connexion',
+                    subtitle: `${list.length} compte(s) employé • Document confidentiel`,
+                    headers: ['Nom complet', 'Identifiant', 'Email technique', 'Mot de passe'],
+                    rows: list.map((it) => [
+                      it.fullName || '-',
+                      it.shortAlias || it.email || '-',
+                      it.email || '-',
+                      it.password || '-',
+                    ]),
+                  });
+                }}
+              >
+                <Ionicons name="print-outline" size={15} color={colors.text} />
+                <Text style={s.toolBtnText}>Imprimer</Text>
+              </TouchableOpacity>
+            </View>
             <TouchableOpacity style={s.closeBtn} onPress={() => setCreatedCredsModal(null)}>
               <Text style={[s.closeBtnText, { color: colors.primary }]}>Fermer</Text>
             </TouchableOpacity>
@@ -3505,21 +3731,85 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                     value={credsSearch}
                     onChangeText={setCredsSearch}
                   />
-                  {copyableRows.length > 0 && (
-                    <TouchableOpacity
-                      style={[s.toolBtn, { borderColor: colors.primary, backgroundColor: colors.accentSurface, marginBottom: 10, justifyContent: 'center' }]}
-                      onPress={() => {
-                        const batch = copyableRows
-                          .map((r) => `${r.fullName} — ${r.loginName} || ${r.passwordVal}`)
-                          .join('\n');
-                        Share.share({ message: batch }).catch(() => {});
-                      }}
-                    >
-                      <Ionicons name="share-outline" size={15} color={colors.primary} />
-                      <Text style={[s.toolBtnText, { color: colors.primary }]}>
-                        Partager toute la liste ({copyableRows.length})
-                      </Text>
-                    </TouchableOpacity>
+                  {dirRows.length > 0 && (
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+                      <TouchableOpacity
+                        style={s.toolBtn}
+                        onPress={() =>
+                          exportToCSV(
+                            `identifiants_employes_${new Date().toISOString().slice(0, 10)}.csv`,
+                            ['Nom complet', 'Poste', 'Nom de connexion', 'Email technique', 'Mot de passe'],
+                            dirRows.map((r) => [
+                              r.fullName,
+                              r.emp?.poste || '-',
+                              r.loginName,
+                              r.fullEmail,
+                              r.passwordVal || 'Non généré ici',
+                            ])
+                          )
+                        }
+                      >
+                        <Ionicons name="document-text-outline" size={14} color={colors.text} />
+                        <Text style={s.toolBtnText}>CSV</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[s.toolBtn, { borderColor: colors.primary, backgroundColor: colors.primary }]}
+                        onPress={() =>
+                          exportToPDF({
+                            title: 'Identifiants de connexion employés',
+                            subtitle: `${dirRows.length} employé(s) • Document confidentiel`,
+                            filename: `identifiants_employes_${new Date().toISOString().slice(0, 10)}.pdf`,
+                            headers: ['Nom complet', 'Poste', 'Identifiant', 'Email technique', 'Mot de passe'],
+                            rows: dirRows.map((r) => [
+                              r.fullName,
+                              r.emp?.poste || '-',
+                              r.loginName,
+                              r.fullEmail,
+                              r.passwordVal || 'Non généré ici',
+                            ]),
+                          })
+                        }
+                      >
+                        <Ionicons name="download-outline" size={14} color="#fff" />
+                        <Text style={[s.toolBtnText, { color: '#fff' }]}>PDF</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={s.toolBtn}
+                        onPress={() =>
+                          printTableDocument({
+                            title: 'Identifiants de connexion employés',
+                            subtitle: `${dirRows.length} employé(s) • Document confidentiel`,
+                            headers: ['Nom complet', 'Poste', 'Identifiant', 'Email technique', 'Mot de passe'],
+                            rows: dirRows.map((r) => [
+                              r.fullName,
+                              r.emp?.poste || '-',
+                              r.loginName,
+                              r.fullEmail,
+                              r.passwordVal || 'Non généré ici',
+                            ]),
+                          })
+                        }
+                      >
+                        <Ionicons name="print-outline" size={14} color={colors.text} />
+                        <Text style={s.toolBtnText}>Imprimer</Text>
+                      </TouchableOpacity>
+                      {copyableRows.length > 0 && (
+                        <TouchableOpacity
+                          style={[s.toolBtn, { borderColor: colors.primary, backgroundColor: colors.accentSurface }]}
+                          onPress={() => {
+                            const batch = copyableRows
+                              .map((r) => `${r.fullName} — ${r.loginName} || ${r.passwordVal}`)
+                              .join('\n');
+                            Share.share({ message: batch }).catch(() => {});
+                          }}
+                        >
+                          <Ionicons name="share-outline" size={14} color={colors.primary} />
+                          <Text style={[s.toolBtnText, { color: colors.primary }]}>
+                            Partager ({copyableRows.length})
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
                   )}
                   <ScrollView style={{ maxHeight: 360 }}>
                     {dirRows.length === 0 ? (

@@ -105,8 +105,7 @@ function buildGuideConfig(role, ctx, { onNavigateSpace, onInstallTerminal }) {
   if (role === ROLES.EMPLOYE) {
     const canUsePhoneQrClockIn = isMobilePhoneDevice();
     const hasQr =
-      canUsePhoneQrClockIn &&
-      (isAllowed(ACCESS.moduleQrcode, ctx) || (ctx.modules || []).length === 0);
+      canUsePhoneQrClockIn && isAllowed(ACCESS.moduleQrcode, ctx);
     return {
       title: 'Guide de démarrage Employé',
       subtitle: 'Enregistrez vos pointages facilement et gérez votre accès personnel.',

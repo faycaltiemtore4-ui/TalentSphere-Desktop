@@ -1,3 +1,5 @@
+import { isMobilePhoneDevice } from './platform';
+
 const DEVICE_ID_KEY = 'talentsphere_device_uid';
 
 export function getOrCreateDeviceId() {
@@ -8,18 +10,32 @@ export function getOrCreateDeviceId() {
       window.localStorage.setItem(DEVICE_ID_KEY, hwId);
       return hwId;
     }
+    const mobilePhone = isMobilePhoneDevice();
     let uid = window.localStorage.getItem(DEVICE_ID_KEY);
-    if (!uid) {
+    if (!mobilePhone) {
+      if (!uid || !String(uid).startsWith('TSDEV-WEB-')) {
+        uid = `TSDEV-WEB-${Date.now().toString(36).toUpperCase()}-${Math.random()
+          .toString(36)
+          .slice(2, 8)
+          .toUpperCase()}`;
+        window.localStorage.setItem(DEVICE_ID_KEY, uid);
+      }
+      return uid;
+    }
+    if (!uid || String(uid).startsWith('TSDEV-WEB-')) {
       const rand =
         typeof crypto !== 'undefined' && crypto.randomUUID
           ? crypto.randomUUID()
-          : `TSDEV-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+          : `TSDEV-MOB-${Date.now().toString(36).toUpperCase()}-${Math.random()
+              .toString(36)
+              .slice(2, 8)
+              .toUpperCase()}`;
       uid = rand;
       window.localStorage.setItem(DEVICE_ID_KEY, uid);
     }
     return uid;
   } catch {
-    return `TSDEV-WEB-${Date.now().toString(36)}`;
+    return `TSDEV-WEB-${Date.now().toString(36).toUpperCase()}`;
   }
 }
 
@@ -52,6 +68,7 @@ export async function getBrowserPosition() {
         latitude: res.latitude,
         longitude: res.longitude,
         accuracy: res.accuracy ?? 50,
+        is_mocked: false,
       };
     }
     throw new Error(res?.error || 'Impossible de récupérer la position GPS');
@@ -64,12 +81,23 @@ export async function getBrowserPosition() {
         return;
       }
       navigator.geolocation.getCurrentPosition(
-        (pos) =>
+        (pos) => {
+          const accuracy = Math.round(pos.coords.accuracy || 0);
+          if (accuracy > 250) {
+            reject(
+              new Error(
+                `Signal GPS trop imprécis (${accuracy} m). Activez la localisation haute précision sur votre téléphone et réessayez.`
+              )
+            );
+            return;
+          }
           resolve({
             latitude: Number(pos.coords.latitude.toFixed(6)),
             longitude: Number(pos.coords.longitude.toFixed(6)),
-            accuracy: Math.round(pos.coords.accuracy || 0),
-          }),
+            accuracy,
+            is_mocked: false,
+          });
+        },
         (err) => {
           const msg =
             err?.code === 1
@@ -92,6 +120,7 @@ export async function getBrowserPosition() {
           latitude: res.latitude,
           longitude: res.longitude,
           accuracy: res.accuracy ?? 50,
+          is_mocked: false,
         };
       }
       if (res?.error) {

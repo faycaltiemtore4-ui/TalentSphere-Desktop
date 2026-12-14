@@ -17,6 +17,8 @@ import {
   Sun,
   Moon,
   FileCheck2,
+  Shield,
+  UserX,
 } from 'lucide-react';
 import { useAuth } from '../../../hooks/useAuth';
 import { useTheme } from '../../../context/ThemeContext';
@@ -34,6 +36,7 @@ import { colors } from '../../../theme/colors';
 import { spacing } from '../../../theme/spacing';
 import PWAInstallButton from '../../../components/PWAInstallButton';
 import EmployeeConsentModal from '../../../components/EmployeeConsentModal';
+import PrivacyPolicyModal from '../../../components/PrivacyPolicyModal';
 import { getLocalEmployeeConsent, fetchEmployeeConsent } from '../../../utils/complianceStore';
 
 const PERM_LABELS = {
@@ -81,6 +84,10 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
   const [feedback, setFeedback] = useState(null);
   const [consentOpen, setConsentOpen] = useState(false);
   const [consentRecord, setConsentRecord] = useState(() => (employeeSelf ? getLocalEmployeeConsent(user) : null));
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [deleteReqOpen, setDeleteReqOpen] = useState(false);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [sendingDeleteReq, setSendingDeleteReq] = useState(false);
 
   React.useEffect(() => {
     if (!employeeSelf) return;
@@ -215,6 +222,52 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
       setModalErr(err.message || 'Impossible de changer le mot de passe');
     } finally {
       setSavingPwd(false);
+    }
+  };
+
+  const handleRequestAccountDeletion = async (e) => {
+    e.preventDefault();
+    setSendingDeleteReq(true);
+    try {
+      await client.post('/api/auth/delete-account-request', {
+        raison: deleteReason.trim() || 'Demande depuis l’application',
+      });
+      setDeleteReqOpen(false);
+      setDeleteReason('');
+      setFeedback({
+        type: 'success',
+        message: 'Demande de suppression de compte envoyée à l’administration et aux RH.',
+      });
+    } catch (err) {
+      try {
+        window.localStorage.setItem(
+          'talentsphere_delete_account_req',
+          JSON.stringify({
+            user_id: user?.id || null,
+            email: user?.email || '',
+            raison: deleteReason.trim(),
+            requested_at: new Date().toISOString(),
+          })
+        );
+      } catch {
+        // ignore storage errors
+      }
+      setDeleteReqOpen(false);
+      setDeleteReason('');
+      if (err?.status === 404 || err?.status === 405 || !err?.status) {
+        setFeedback({
+          type: 'success',
+          message:
+            'Demande enregistrée localement. Veuillez prévenir votre responsable RH pour finaliser la suppression.',
+        });
+      } else {
+        setFeedback({
+          type: 'error',
+          message: err?.message || 'Impossible d’envoyer la demande de suppression.',
+        });
+      }
+    } finally {
+      setSendingDeleteReq(false);
     }
   };
 
@@ -564,6 +617,56 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
         <ChevronRight size={18} color={colors.textMuted} />
       </button>
 
+      <button
+        type="button"
+        onClick={() => setPrivacyOpen(true)}
+        className="card"
+        style={{
+          width: '100%',
+          border: 'none',
+          textAlign: 'left',
+          cursor: 'pointer',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          marginBottom: 10,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <Shield size={18} color={colors.primary} />
+          <span style={{ fontSize: 15, fontWeight: 500, color: colors.text }}>
+            Confidentialité &amp; protection des données
+          </span>
+        </div>
+        <ChevronRight size={18} color={colors.textMuted} />
+      </button>
+
+      {user?.role !== ROLES.SUPERADMIN && (
+        <button
+          type="button"
+          onClick={() => setDeleteReqOpen(true)}
+          className="card"
+          style={{
+            width: '100%',
+            border: 'none',
+            textAlign: 'left',
+            cursor: 'pointer',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: 10,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <UserX size={18} color={colors.danger} />
+            <span style={{ fontSize: 15, fontWeight: 500, color: colors.dangerText }}>
+              Demander la suppression de mon compte
+            </span>
+          </div>
+          <ChevronRight size={18} color={colors.textMuted} />
+        </button>
+      )}
+
       {/* Maintenance & infos session */}
       {!employeeSelf && (
         <Card>
@@ -818,6 +921,65 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
           setFeedback({ type: 'success', message: 'Votre consentement électronique a bien été signé.' });
         }}
       />
+
+      <PrivacyPolicyModal visible={privacyOpen} onClose={() => setPrivacyOpen(false)} />
+
+      {deleteReqOpen && (
+        <div className="modal-backdrop">
+          <div className="modal-sheet" style={{ maxWidth: 440 }}>
+            <h3 style={{ margin: '0 0 8px', fontSize: 18, color: colors.danger }}>
+              Demander la suppression du compte
+            </h3>
+            <p style={{ margin: '0 0 12px', fontSize: 13, color: colors.textMuted, lineHeight: '19px' }}>
+              Conformément aux règles de confidentialité, votre demande de suppression et d&apos;effacement de compte sera transmise à l&apos;administrateur de votre entreprise et au support.
+            </p>
+            <form onSubmit={handleRequestAccountDeletion}>
+              <textarea
+                className="input"
+                rows={3}
+                placeholder="Motif éventuel (départ de l’entreprise, retrait du consentement...)"
+                value={deleteReason}
+                onChange={(e) => setDeleteReason(e.target.value)}
+                style={{ marginBottom: 12, resize: 'vertical' }}
+              />
+              <div style={{ display: 'flex', gap: 10 }}>
+                <button
+                  type="button"
+                  onClick={() => setDeleteReqOpen(false)}
+                  style={{
+                    flex: 1,
+                    padding: 11,
+                    borderRadius: 10,
+                    border: `1px solid ${colors.border}`,
+                    backgroundColor: colors.surfaceMuted,
+                    color: colors.text,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Annuler
+                </button>
+                <button
+                  type="submit"
+                  disabled={sendingDeleteReq}
+                  style={{
+                    flex: 1,
+                    padding: 11,
+                    borderRadius: 10,
+                    border: 'none',
+                    backgroundColor: colors.danger,
+                    color: '#fff',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {sendingDeleteReq ? 'Envoi...' : 'Confirmer la demande'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

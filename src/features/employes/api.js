@@ -62,6 +62,21 @@ export const employesApi = {
     const { data } = await client.get(`/api/employes/device/${encodeURIComponent(deviceId)}`);
     return data?.employe || data || null;
   },
+  revokeMobileDevice: async (id, emp = null) => {
+    try {
+      const { data } = await client.post(`/api/employes/${id}/revoke-mobile`);
+      return data;
+    } catch (e) {
+      if (e.status === 404 || e.status === 405) {
+        const { data } = await client.put(`/api/employes/${id}`, {
+          mobile_device_id: null,
+          ...(emp && emp.device_id !== undefined ? { device_id: null } : {}),
+        });
+        return data;
+      }
+      throw e;
+    }
+  },
   getEnrollmentStatus: async (enrollmentId) => {
     const { data } = await client.get(`/api/enrollments/${enrollmentId}`);
     return data;

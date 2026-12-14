@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Plus,
@@ -18,12 +18,16 @@ import {
   Moon,
   RotateCcw,
   KeyRound,
+  Printer,
+  FileSpreadsheet,
+  FileText,
 } from 'lucide-react';
 import { employesApi } from '../api';
 import { pointeusesApi } from '../../pointeuses/api';
 import { utilisateursApi } from '../../utilisateurs/api';
 import { useEntreprisesWithModules } from '../../entreprises/hooks';
 import { useAuth } from '../../../hooks/useAuth';
+import { useScope as useAuthScope } from '../../../hooks/useScope';
 import { usePermission } from '../../../hooks/usePermission';
 import { useModule } from '../../../hooks/useModule';
 import { ROLES } from '../../../config/roles';
@@ -45,6 +49,7 @@ import SearchableEnterpriseSelect from '../../../components/ui/SearchableEnterpr
 import { Loading, EmptyState, ErrorState } from '../../../components/feedback/States';
 import { notify, markLocalEntityMutation } from '../../../utils/notifyBus';
 import { isTerminalOnline } from '../../../utils/terminalUtils';
+import { exportToCSV, exportToPDF, printTableDocument } from '../../../utils/exportReports';
 import { colors } from '../../../theme/colors';
 import {
   REMUN_MODES,
@@ -146,6 +151,11 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
   const qc = useQueryClient();
   const authCtx = useAuth();
   const { user } = authCtx;
+  const { siteIds, isRestrictedToSites } = useAuthScope();
+  const allowedSiteSet = useMemo(
+    () => (isRestrictedToSites && Array.isArray(siteIds) ? new Set(siteIds.map(String)) : null),
+    [isRestrictedToSites, siteIds]
+  );
   const { selectedSiteId, selectedDeptId, selectEntreprise } = useScope();
 
   const canReadEmployes = usePermission(PERMISSIONS.GERER_EMPLOYES, NIVEAU.LECTURE);
@@ -264,6 +274,8 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
   const [pauseFin, setPauseFin] = useState('13:00');
   const [selectedDays, setSelectedDays] = useState(['1', '2', '3', '4', '5']);
   const [tolerance, setTolerance] = useState('15');
+  const [horaireDateDebut, setHoraireDateDebut] = useState('');
+  const [horaireDateFin, setHoraireDateFin] = useState('');
 
   // Jour férié form
   const [ferieNom, setFerieNom] = useState('');
@@ -510,6 +522,8 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
     setPauseFin('13:00');
     setSelectedDays(['1', '2', '3', '4', '5']);
     setTolerance('15');
+    setHoraireDateDebut('');
+    setHoraireDateFin('');
     setApplyHoraireExisting(false);
   };
 
@@ -539,6 +553,8 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
         .filter(Boolean)
     );
     setTolerance(String(h.tolerance_retard_min ?? 15));
+    setHoraireDateDebut(h.date_debut ? String(h.date_debut).slice(0, 10) : '');
+    setHoraireDateFin(h.date_fin ? String(h.date_fin).slice(0, 10) : '');
     setApplyHoraireExisting(false);
     setModalOpen(true);
   };
@@ -589,6 +605,8 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
         .filter(Boolean)
     );
     setTolerance(String(h.tolerance_retard_min ?? 15));
+    setHoraireDateDebut(h.date_debut ? String(h.date_debut).slice(0, 10) : '');
+    setHoraireDateFin(h.date_fin ? String(h.date_fin).slice(0, 10) : '');
     setApplyHoraireExisting(false);
     setModalOpen(true);
   };
@@ -597,8 +615,11 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
   useEffect(() => {
     if (!modalOpen || subTab !== 'employes' || editingEmp) return;
     if (siteAutoInit) return;
-    const sites = sitesForForm.data;
-    if (!Array.isArray(sites)) return;
+    const rawSites = sitesForForm.data;
+    if (!Array.isArray(rawSites)) return;
+    const sites = allowedSiteSet
+      ? rawSites.filter((st) => allowedSiteSet.has(String(st.id)))
+      : rawSites;
     if (selectedSiteId && sites.some((st) => String(st.id) === String(selectedSiteId))) {
       setSiteId(String(selectedSiteId));
     } else {
@@ -606,7 +627,7 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
       setSiteId(latestSiteId || '');
     }
     setSiteAutoInit(true);
-  }, [modalOpen, subTab, editingEmp, siteAutoInit, sitesForForm.data, selectedSiteId]);
+  }, [modalOpen, subTab, editingEmp, siteAutoInit, sitesForForm.data, selectedSiteId, allowedSiteSet]);
 
   // Auto-sélection de l'horaire affilié au département sélectionné (ou au site en repli)
   useEffect(() => {
@@ -763,9 +784,20 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
     mutationFn: (id) => employesApi.remove(id),
     onSuccess: (_, id) => {
       qc.invalidateQueries({ queryKey: ['employes'] });
+      qc.invalidateQueries({ queryKey: ['empreintes', id] });
+      qc.invalidateQueries({ queryKey: ['mobile-enroll-emps'] });
+      qc.invalidateQueries({ queryKey: ['rfid-badges-employes'] });
+      qc.invalidateQueries({ queryKey: ['employes-lookup'] });
+      qc.invalidateQueries({ queryKey: ['pointeuses'] });
+      qc.invalidateQueries({ queryKey: ['pointeuses-for-enrol'] });
+      qc.invalidateQueries({ queryKey: ['pointeuse-empreintes'] });
+      if (enrolEmp && String(enrolEmp.id) === String(id)) {
+        setEnrolEmp(null);
+        setEnrolInfo(null);
+      }
       setModalOpen(false);
       resetForm();
-      setFeedback({ type: 'success', message: 'Employé archivé' });
+      setFeedback({ type: 'success', message: 'Employé archivé (empreintes et mobile nettoyés)' });
       markLocalEntityMutation('employe', id);
       notify({
         nature: 'employe',
@@ -874,6 +906,8 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
       setModalError('');
       setEditingHoraire(null);
       setHoraireNom('');
+      setHoraireDateDebut('');
+      setHoraireDateFin('');
       setApplyHoraireExisting(false);
       const baseMsg = vars.id ? 'Horaire modifié avec succès' : 'Horaire créé';
       const msg =
@@ -1030,6 +1064,9 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
     if (filterEntrepriseId && String(emp.entreprise_id) !== String(filterEntrepriseId)) {
       return false;
     }
+    if (allowedSiteSet && (!emp.site_id || !allowedSiteSet.has(String(emp.site_id)))) {
+      return false;
+    }
     if (selectedSiteId && String(emp.site_id || '') !== String(selectedSiteId)) {
       return false;
     }
@@ -1171,12 +1208,14 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
       return;
     }
     const targetEnt = entById[String(importEntId)];
-    const sitesList = sitesForImport.data || [];
+    const sitesList = (sitesForImport.data || []).filter(
+      (st) => !allowedSiteSet || allowedSiteSet.has(String(st.id))
+    );
     const deptsList = deptsForImportEnt.data || [];
     const horList = enrichHorairesWithLocalScope(
       horairesForImport.data || [],
       localHoraireScopeMap
-    );
+    ).filter((h) => !allowedSiteSet || !h.site_id || allowedSiteSet.has(String(h.site_id)));
     const rhDefaults = getEnterpriseRhSettings(importEntId, targetEnt);
     const runningEmployees = [...(employes.data || [])];
 
@@ -1196,7 +1235,13 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
             (st) => String(st.nom || '').trim().toLowerCase() === row.site.trim().toLowerCase()
           )
         : null;
-      const rowSiteId = siteMatch ? String(siteMatch.id) : importSiteId || '';
+      const fallbackSiteId =
+        importSiteId && (!allowedSiteSet || allowedSiteSet.has(String(importSiteId)))
+          ? importSiteId
+          : allowedSiteSet && sitesList[0]
+            ? String(sitesList[0].id)
+            : '';
+      const rowSiteId = siteMatch ? String(siteMatch.id) : fallbackSiteId;
 
       const deptMatch = row.departement
         ? deptsList.find(
@@ -1327,7 +1372,9 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
   };
 
   const siteNameMap = Object.fromEntries(
-    (sitesForHoraireForm.data || []).map((st) => [String(st.id), st.nom])
+    (sitesForHoraireForm.data || [])
+      .filter((st) => !allowedSiteSet || allowedSiteSet.has(String(st.id)))
+      .map((st) => [String(st.id), st.nom])
   );
   const deptNameMap = Object.fromEntries(
     (deptsForEnt.data || []).map((d) => [String(d.id), d.nom])
@@ -1337,6 +1384,7 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
     horairesList.data || [],
     localHoraireScopeMap
   ).filter((h) => {
+    if (allowedSiteSet && h.site_id && !allowedSiteSet.has(String(h.site_id))) return false;
     if (selectedSiteId && h.site_id && String(h.site_id) !== String(selectedSiteId)) return false;
     if (selectedDeptId && h.departement_id && String(h.departement_id) !== String(selectedDeptId)) return false;
     return true;
@@ -1347,7 +1395,9 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
   );
 
   const availablePointeuses = (pointeuses.data || []).filter(
-    (p) => !enrolEmp?.entreprise_id || String(p.entreprise_id) === String(enrolEmp.entreprise_id)
+    (p) =>
+      (!enrolEmp?.entreprise_id || String(p.entreprise_id) === String(enrolEmp.entreprise_id)) &&
+      (!allowedSiteSet || (p.site_id != null && allowedSiteSet.has(String(p.site_id))))
   );
 
   const enrolEnt = entList.find((ent) => String(ent.id) === String(enrolEmp?.entreprise_id));
@@ -1454,6 +1504,105 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
               style={isTabRefreshing ? { animation: 'spin 0.8s linear infinite' } : undefined}
             />
           </button>
+          {!isBioEnroll && subTab === 'employes' && filteredEmployes.length > 0 && (() => {
+            const empHeaders = ['Nom complet', 'Matricule', 'Poste', 'Site', 'Contrat', 'Téléphone', 'Statut'];
+            const buildEmpRows = () =>
+              filteredEmployes.map((e) => [
+                [e.prenom, e.nom].filter(Boolean).join(' ') || `Employé #${e.id}`,
+                e.matricule || '-',
+                e.poste || '-',
+                e.site_nom || '-',
+                e.type_contrat || '-',
+                e.telephone || '-',
+                isEmpArchived(e) ? 'Archivé' : 'Actif',
+              ]);
+            const subInfo = `${filteredEmployes.length} employé(s) • Exporté le ${new Date().toLocaleDateString('fr-FR')}`;
+            return (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportToCSV(
+                      `employes_${new Date().toISOString().slice(0, 10)}.csv`,
+                      empHeaders,
+                      buildEmpRows()
+                    )
+                  }
+                  style={{
+                    backgroundColor: colors.card,
+                    color: colors.text,
+                    border: `1px solid ${colors.border}`,
+                    borderRadius: 8,
+                    padding: '8px 10px',
+                    fontWeight: 600,
+                    fontSize: 12,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <FileSpreadsheet size={14} />
+                  <span>CSV</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportToPDF({
+                      title: 'Liste des employés',
+                      subtitle: subInfo,
+                      filename: `employes_${new Date().toISOString().slice(0, 10)}.pdf`,
+                      headers: empHeaders,
+                      rows: buildEmpRows(),
+                    })
+                  }
+                  style={{
+                    backgroundColor: colors.primary,
+                    color: '#fff',
+                    border: 'none',
+                    borderRadius: 8,
+                    padding: '8px 10px',
+                    fontWeight: 600,
+                    fontSize: 12,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <FileText size={14} />
+                  <span>PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    printTableDocument({
+                      title: 'Liste des employés',
+                      subtitle: subInfo,
+                      headers: empHeaders,
+                      rows: buildEmpRows(),
+                    })
+                  }
+                  style={{
+                    backgroundColor: colors.surfaceMuted,
+                    color: colors.text,
+                    border: `1px solid ${colors.border}`,
+                    borderRadius: 8,
+                    padding: '8px 10px',
+                    fontWeight: 600,
+                    fontSize: 12,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <Printer size={14} />
+                  <span>Imprimer</span>
+                </button>
+              </>
+            );
+          })()}
           {!isBioEnroll && subTab === 'employes' && (canWriteEmployes || canCreateAccount) && (
             <button
               type="button"
@@ -1969,6 +2118,16 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                           .map((d) => WEEK_DAYS.find((w) => w.num === d)?.label || d)
                           .join(', ')}
                       </div>
+                      {(h.date_debut || h.date_fin) && (
+                        <div style={{ fontSize: 11.5, color: colors.primary, fontWeight: 600, marginTop: 3 }}>
+                          Validité :{' '}
+                          {h.date_debut && h.date_fin
+                            ? `du ${String(h.date_debut).slice(0, 10)} au ${String(h.date_fin).slice(0, 10)}`
+                            : h.date_debut
+                              ? `à partir du ${String(h.date_debut).slice(0, 10)}`
+                              : `jusqu'au ${String(h.date_fin).slice(0, 10)}`}
+                        </div>
+                      )}
                     </div>
                     {canWriteHoraires && (
                       confirmDeleteHoraireId === h.id ? (
@@ -2193,8 +2352,12 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
               const formHoraires = enrichHorairesWithLocalScope(
                 horairesForForm.data || [],
                 localHoraireScopeMap
+              ).filter((h) => !allowedSiteSet || !h.site_id || allowedSiteSet.has(String(h.site_id)));
+              const sortedSites = sortByLatest(
+                (sitesForForm.data || []).filter(
+                  (st) => !allowedSiteSet || allowedSiteSet.has(String(st.id))
+                )
               );
-              const sortedSites = sortByLatest(sitesForForm.data || []);
               const autoLoginPreview = resolveEmployeeLoginEmail({
                 email,
                 telephone,
@@ -2324,7 +2487,7 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                     ) : (
                       <select
                         className="input"
-                        value={siteId}
+                        value={siteId || (allowedSiteSet && sortedSites.length > 0 ? String(sortedSites[0].id) : '')}
                         onChange={(e) => {
                           const nextSite = e.target.value;
                           setSiteAutoInit(true);
@@ -2342,7 +2505,7 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                           }
                         }}
                       >
-                        <option value="">Aucun site spécifique</option>
+                        {!allowedSiteSet && <option value="">Aucun site spécifique</option>}
                         {sortedSites.map((st) => (
                           <option key={st.id} value={st.id}>
                             {st.nom}
@@ -2886,11 +3049,17 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                 jours_semaine: selectedDays.join(','),
                 tolerance_retard_min: tolerance,
               });
+              const horaireFormSites = (sitesForHoraireForm.data || []).filter(
+                (st) => !allowedSiteSet || allowedSiteSet.has(String(st.id))
+              );
+              const effectiveHoraireSiteId =
+                horaireSiteId || (allowedSiteSet && horaireFormSites.length > 0 ? String(horaireFormSites[0].id) : '');
               const matchingExistingEmps = (employes.data || []).filter((emp) => {
                 if (isEmpArchived(emp)) return false;
+                if (allowedSiteSet && (!emp.site_id || !allowedSiteSet.has(String(emp.site_id)))) return false;
                 if (entTarget && String(emp.entreprise_id || '') !== String(entTarget)) return false;
                 if (horaireDeptId) return String(emp.departement_id || '') === String(horaireDeptId);
-                if (horaireSiteId) return String(emp.site_id || '') === String(horaireSiteId);
+                if (effectiveHoraireSiteId) return String(emp.site_id || '') === String(effectiveHoraireSiteId);
                 return false;
               });
 
@@ -2907,9 +3076,13 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                     setModalError('Sélectionnez au moins un jour');
                     return;
                   }
+                  if (horaireDateDebut && horaireDateFin && horaireDateFin < horaireDateDebut) {
+                    setModalError("La date de fin d'horaire doit être postérieure ou égale à la date de début.");
+                    return;
+                  }
                   const payload = {
                     entreprise_id: entTarget,
-                    site_id: horaireSiteId || null,
+                    site_id: effectiveHoraireSiteId || null,
                     departement_id: horaireDeptId || null,
                     nom: horaireNom.trim(),
                     heure_debut: heureDebut,
@@ -2918,9 +3091,11 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                     pause_fin: pauseFin || undefined,
                     jours_semaine: selectedDays.join(','),
                     tolerance_retard_min: Math.max(0, Number(tolerance) || 15),
+                    date_debut: horaireDateDebut || null,
+                    date_fin: horaireDateFin || null,
                   };
-                  const siteObj = (sitesForHoraireForm.data || []).find(
-                    (st) => String(st.id) === String(horaireSiteId)
+                  const siteObj = horaireFormSites.find(
+                    (st) => String(st.id) === String(effectiveHoraireSiteId)
                   );
                   const deptObj = (deptsForHoraireForm.data || []).find(
                     (d) => String(d.id) === String(horaireDeptId)
@@ -2929,7 +3104,7 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                     id: editingHoraire?.id,
                     payload,
                     localScope: {
-                      site_id: horaireSiteId || null,
+                      site_id: effectiveHoraireSiteId || null,
                       departement_id: horaireDeptId || null,
                       site_nom: siteObj?.nom || null,
                       departement_nom: deptObj?.nom || null,
@@ -2962,21 +3137,21 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                   <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
                     <select
                       className="input"
-                      value={horaireSiteId}
+                      value={effectiveHoraireSiteId}
                       onChange={(e) => {
                         setHoraireSiteId(e.target.value);
                         setHoraireDeptId('');
                       }}
                       style={{ marginBottom: 0, flex: 1 }}
                     >
-                      <option value="">Site (facultatif — toute l&apos;entreprise)</option>
-                      {(sitesForHoraireForm.data || []).map((st) => (
+                      {!allowedSiteSet && <option value="">Site (facultatif — toute l&apos;entreprise)</option>}
+                      {horaireFormSites.map((st) => (
                         <option key={st.id} value={st.id}>
                           {st.nom}
                         </option>
                       ))}
                     </select>
-                    {horaireSiteId && (
+                    {effectiveHoraireSiteId && (
                       <select
                         className="input"
                         value={horaireDeptId}
@@ -3106,6 +3281,31 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                   value={tolerance}
                   onChange={(e) => setTolerance(e.target.value)}
                 />
+
+                <div style={{ display: 'flex', gap: 8, marginBottom: 4 }}>
+                  <div style={{ flex: 1 }}>
+                    <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: colors.textMuted, marginBottom: 3 }}>
+                      Date début (facultatif)
+                    </label>
+                    <input
+                      className="input"
+                      type="date"
+                      value={horaireDateDebut}
+                      onChange={(e) => setHoraireDateDebut(e.target.value)}
+                    />
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <label style={{ display: 'block', fontSize: 11, fontWeight: 700, color: colors.textMuted, marginBottom: 3 }}>
+                      Date fin (facultatif)
+                    </label>
+                    <input
+                      className="input"
+                      type="date"
+                      value={horaireDateFin}
+                      onChange={(e) => setHoraireDateFin(e.target.value)}
+                    />
+                  </div>
+                </div>
 
                 {matchingExistingEmps.length > 0 && (
                   <label
@@ -3272,7 +3472,14 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
               }
               return null;
             })()}
-            {!pointeuses.isLoading && availablePointeuses.length === 0 && (
+            {pointeuses.isError && (
+              <div style={{ padding: 10, backgroundColor: colors.dangerSoft, border: `1px solid ${colors.dangerBorder}`, borderRadius: 6, color: colors.dangerText, fontSize: 12, marginBottom: 12, fontWeight: 600 }}>
+                {pointeuses.error?.status === 403
+                  ? "Droits insuffisants (voir_pointeuses) : votre compte n'a pas accès à la liste des pointeuses. Demandez à l'administrateur d'activer « Voir pointeuses » dans vos droits."
+                  : pointeuses.error?.message || 'Impossible de charger les pointeuses.'}
+              </div>
+            )}
+            {!pointeuses.isLoading && !pointeuses.isError && availablePointeuses.length === 0 && (
               <div style={{ fontSize: 12, color: colors.warning, marginBottom: 12 }}>
                 Aucune pointeuse enregistrée pour l&apos;entreprise de cet employé.
               </div>
@@ -3611,16 +3818,22 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                   onChange={(e) => setBulkHoraireId(e.target.value)}
                 >
                   <option value="">Sélectionner un horaire...</option>
-                  {(horairesForBulk.data || []).map((h) => (
-                    <option key={h.id} value={h.id}>
-                      {h.nom} ({h.heure_debut} – {h.heure_fin})
-                    </option>
-                  ))}
+                  {(horairesForBulk.data || [])
+                    .filter((h) => !allowedSiteSet || !h.site_id || allowedSiteSet.has(String(h.site_id)))
+                    .map((h) => (
+                      <option key={h.id} value={h.id}>
+                        {h.nom} ({h.heure_debut} – {h.heure_fin})
+                      </option>
+                    ))}
                 </select>
               </>
             )}
 
-            {bulkActionTab === 'affectation' && (
+            {bulkActionTab === 'affectation' && (() => {
+              const bulkSites = (sitesForBulk.data || []).filter(
+                (st) => !allowedSiteSet || allowedSiteSet.has(String(st.id))
+              );
+              return (
               <>
                 <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
                   Nouveau site d&apos;affectation
@@ -3633,8 +3846,8 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                     setBulkDeptId('');
                   }}
                 >
-                  <option value="">Aucun site spécifique</option>
-                  {(sitesForBulk.data || []).map((st) => (
+                  {!allowedSiteSet && <option value="">Aucun site spécifique</option>}
+                  {bulkSites.map((st) => (
                     <option key={st.id} value={st.id}>
                       {st.nom}
                     </option>
@@ -3660,7 +3873,8 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                   </>
                 )}
               </>
-            )}
+              );
+            })()}
 
             {bulkActionTab === 'contrat' && (
               <>
@@ -3749,57 +3963,66 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
               </>
             )}
 
-            {importEntId && (
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
-                <select
-                  className="input"
-                  value={importSiteId}
-                  onChange={(e) => {
-                    setImportSiteId(e.target.value);
-                    setImportDeptId('');
-                  }}
-                  style={{ flex: 1, minWidth: 140, marginBottom: 0 }}
-                >
-                  <option value="">Site par défaut (facultatif)</option>
-                  {(sitesForImport.data || []).map((st) => (
-                    <option key={st.id} value={st.id}>
-                      {st.nom}
-                    </option>
-                  ))}
-                </select>
-                {importSiteId && (
+            {importEntId && (() => {
+              const importSites = (sitesForImport.data || []).filter(
+                (st) => !allowedSiteSet || allowedSiteSet.has(String(st.id))
+              );
+              const importHoraires = (horairesForImport.data || []).filter(
+                (h) => !allowedSiteSet || !h.site_id || allowedSiteSet.has(String(h.site_id))
+              );
+              const activeImportSiteId =
+                importSiteId || (allowedSiteSet && importSites[0] ? String(importSites[0].id) : '');
+              return (
+                <>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+                    <select
+                      className="input"
+                      value={activeImportSiteId}
+                      onChange={(e) => {
+                        setImportSiteId(e.target.value);
+                        setImportDeptId('');
+                      }}
+                      style={{ flex: 1, minWidth: 140, marginBottom: 0 }}
+                    >
+                      {!allowedSiteSet && <option value="">Site par défaut (facultatif)</option>}
+                      {importSites.map((st) => (
+                        <option key={st.id} value={st.id}>
+                          {st.nom}
+                        </option>
+                      ))}
+                    </select>
+                    {activeImportSiteId && (
+                      <select
+                        className="input"
+                        value={importDeptId}
+                        onChange={(e) => setImportDeptId(e.target.value)}
+                        style={{ flex: 1, minWidth: 140, marginBottom: 0 }}
+                      >
+                        <option value="">Dépt par défaut (facultatif)</option>
+                        {(deptsForImportSite.data || []).map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.nom}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
                   <select
                     className="input"
-                    value={importDeptId}
-                    onChange={(e) => setImportDeptId(e.target.value)}
-                    style={{ flex: 1, minWidth: 140, marginBottom: 0 }}
+                    value={importHoraireId}
+                    onChange={(e) => setImportHoraireId(e.target.value)}
+                    style={{ marginBottom: 10 }}
                   >
-                    <option value="">Dépt par défaut (facultatif)</option>
-                    {(deptsForImportSite.data || []).map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.nom}
+                    <option value="">Horaire de repli si non précisé (auto par dépt/site)</option>
+                    {importHoraires.map((h) => (
+                      <option key={h.id} value={h.id}>
+                        {h.nom} ({h.heure_debut} – {h.heure_fin})
                       </option>
                     ))}
                   </select>
-                )}
-              </div>
-            )}
-
-            {importEntId && (
-              <select
-                className="input"
-                value={importHoraireId}
-                onChange={(e) => setImportHoraireId(e.target.value)}
-                style={{ marginBottom: 10 }}
-              >
-                <option value="">Horaire de repli si non précisé (auto par dépt/site)</option>
-                {(horairesForImport.data || []).map((h) => (
-                  <option key={h.id} value={h.id}>
-                    {h.nom} ({h.heure_debut} – {h.heure_fin})
-                  </option>
-                ))}
-              </select>
-            )}
+                </>
+              );
+            })()}
 
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
               <button
@@ -4070,11 +4293,11 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                 ))}
               </div>
             )}
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button
                 type="button"
                 className="btn"
-                style={{ flex: 1, backgroundColor: colors.primary }}
+                style={{ flex: 1, minWidth: 150, backgroundColor: colors.primary }}
                 onClick={() => {
                   const text =
                     createdCredsModal.entries?.length > 1
@@ -4095,13 +4318,87 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                   navigator.clipboard?.writeText(text).then(() => setCredsCopied(true)).catch(() => {});
                 }}
               >
-                {credsCopied ? 'Identifiants copiés ✓' : 'Copier les identifiants'}
+                {credsCopied ? 'Identifiants copiés ✓' : 'Copier'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const list = createdCredsModal.entries?.length
+                    ? createdCredsModal.entries
+                    : [createdCredsModal];
+                  exportToPDF({
+                    title: 'Fiche identifiants de connexion',
+                    subtitle: `${list.length} compte(s) employé • Document confidentiel`,
+                    filename: `identifiants-${new Date().toISOString().slice(0, 10)}.pdf`,
+                    headers: ['Nom complet', 'Identifiant', 'Email technique', 'Mot de passe provisoire'],
+                    rows: list.map((it) => [
+                      it.fullName || '-',
+                      it.shortAlias || it.email || '-',
+                      it.email || '-',
+                      it.password || '-',
+                    ]),
+                  });
+                }}
+                style={{
+                  padding: '0 12px',
+                  height: 44,
+                  borderRadius: 10,
+                  border: `1px solid ${colors.tealBorder}`,
+                  backgroundColor: colors.tealSoft,
+                  color: colors.tealText,
+                  fontWeight: 700,
+                  fontSize: 12.5,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                }}
+              >
+                <Download size={14} />
+                <span>PDF</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const list = createdCredsModal.entries?.length
+                    ? createdCredsModal.entries
+                    : [createdCredsModal];
+                  printTableDocument({
+                    title: 'Fiche identifiants de connexion',
+                    subtitle: `${list.length} compte(s) employé • Document confidentiel`,
+                    headers: ['Nom complet', 'Identifiant', 'Email technique', 'Mot de passe provisoire'],
+                    rows: list.map((it) => [
+                      it.fullName || '-',
+                      it.shortAlias || it.email || '-',
+                      it.email || '-',
+                      it.password || '-',
+                    ]),
+                  });
+                }}
+                style={{
+                  padding: '0 12px',
+                  height: 44,
+                  borderRadius: 10,
+                  border: `1px solid ${colors.border}`,
+                  backgroundColor: colors.surfaceMuted,
+                  color: colors.text,
+                  fontWeight: 700,
+                  fontSize: 12.5,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                }}
+              >
+                <Printer size={14} />
+                <span>Imprimer</span>
               </button>
               <button
                 type="button"
                 onClick={() => setCreatedCredsModal(null)}
                 style={{
-                  padding: '0 16px',
+                  padding: '0 14px',
+                  height: 44,
                   borderRadius: 10,
                   border: `1px solid ${colors.border}`,
                   backgroundColor: colors.card,
@@ -4226,14 +4523,117 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                 Les mots de passe générés depuis cet appareil restent mémorisés ici ; vous pouvez en créer ou réinitialiser un à tout moment.
               </p>
 
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
                 <input
                   className="input"
                   placeholder="Rechercher employé, téléphone, matricule..."
                   value={credsSearch}
                   onChange={(e) => setCredsSearch(e.target.value)}
-                  style={{ flex: 1, minWidth: 200, marginBottom: 0 }}
+                  style={{ flex: 1, minWidth: 180, marginBottom: 0 }}
                 />
+                {dirRows.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        exportToCSV(
+                          `identifiants_employes_${new Date().toISOString().slice(0, 10)}.csv`,
+                          ['Nom complet', 'Poste', 'Nom de connexion', 'Email technique', 'Mot de passe'],
+                          dirRows.map((r) => [
+                            r.fullName,
+                            r.emp?.poste || '-',
+                            r.loginName,
+                            r.fullEmail,
+                            r.passwordVal || 'Non enregistré sur cet appareil',
+                          ])
+                        )
+                      }
+                      style={{
+                        padding: '9px 10px',
+                        borderRadius: 10,
+                        border: `1px solid ${colors.border}`,
+                        backgroundColor: colors.card,
+                        color: colors.text,
+                        fontWeight: 600,
+                        fontSize: 12,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                      }}
+                    >
+                      <FileSpreadsheet size={13} />
+                      <span>CSV</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        exportToPDF({
+                          title: 'Identifiants de connexion employés',
+                          subtitle: `${dirRows.length} employé(s) • Document confidentiel`,
+                          filename: `identifiants_employes_${new Date().toISOString().slice(0, 10)}.pdf`,
+                          headers: ['Nom complet', 'Poste', 'Identifiant', 'Email technique', 'Mot de passe'],
+                          rows: dirRows.map((r) => [
+                            r.fullName,
+                            r.emp?.poste || '-',
+                            r.loginName,
+                            r.fullEmail,
+                            r.passwordVal || 'Non généré ici',
+                          ]),
+                        })
+                      }
+                      style={{
+                        padding: '9px 10px',
+                        borderRadius: 10,
+                        border: 'none',
+                        backgroundColor: colors.primary,
+                        color: '#fff',
+                        fontWeight: 700,
+                        fontSize: 12,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                      }}
+                    >
+                      <FileText size={13} />
+                      <span>PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        printTableDocument({
+                          title: 'Identifiants de connexion employés',
+                          subtitle: `${dirRows.length} employé(s) • Document confidentiel`,
+                          headers: ['Nom complet', 'Poste', 'Identifiant', 'Email technique', 'Mot de passe'],
+                          rows: dirRows.map((r) => [
+                            r.fullName,
+                            r.emp?.poste || '-',
+                            r.loginName,
+                            r.fullEmail,
+                            r.passwordVal || 'Non généré ici',
+                          ]),
+                        })
+                      }
+                      style={{
+                        padding: '9px 10px',
+                        borderRadius: 10,
+                        border: `1px solid ${colors.border}`,
+                        backgroundColor: colors.surfaceMuted,
+                        color: colors.text,
+                        fontWeight: 600,
+                        fontSize: 12,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                      }}
+                    >
+                      <Printer size={13} />
+                      <span>Imprimer</span>
+                    </button>
+                  </>
+                )}
                 {copyableRows.length > 0 && (
                   <button
                     type="button"
@@ -4244,20 +4644,20 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                       navigator.clipboard?.writeText(text).then(() => setCredsDirAllCopied(true)).catch(() => {});
                     }}
                     style={{
-                      padding: '10px 12px',
+                      padding: '9px 11px',
                       borderRadius: 10,
                       border: `1px solid ${colors.primary}`,
                       backgroundColor: colors.accentSurface,
                       color: colors.primary,
                       fontWeight: 700,
-                      fontSize: 12.5,
+                      fontSize: 12,
                       cursor: 'pointer',
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: 5,
                     }}
                   >
-                    <Copy size={14} />
+                    <Copy size={13} />
                     <span>{credsDirAllCopied ? 'Tout copié ✓' : `Tout copier (${copyableRows.length})`}</span>
                   </button>
                 )}

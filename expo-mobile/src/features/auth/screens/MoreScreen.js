@@ -29,7 +29,9 @@ import Button from '../../../components/ui/Button';
 import { colors } from '../../../theme/colors';
 import { useTheme, useThemeStyles } from '../../../theme/useThemeStyles';
 import { spacing, radius } from '../../../theme/spacing';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import EmployeeConsentModal from '../../../components/EmployeeConsentModal';
+import PrivacyPolicyModal from '../../../components/PrivacyPolicyModal';
 import { fetchEmployeeConsent } from '../../../utils/complianceStore';
 
 const PERM_LABELS = {
@@ -75,6 +77,10 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
   const [clearingCache, setClearingCache] = useState(false);
   const [consentOpen, setConsentOpen] = useState(false);
   const [consentRecord, setConsentRecord] = useState(null);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [deleteReqOpen, setDeleteReqOpen] = useState(false);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [sendingDeleteReq, setSendingDeleteReq] = useState(false);
 
   React.useEffect(() => {
     if (!employeeSelf) return;
@@ -209,6 +215,43 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
       Alert.alert('Erreur', err.message || 'Impossible de changer le mot de passe');
     } finally {
       setSavingPwd(false);
+    }
+  };
+
+  const handleRequestAccountDeletion = async () => {
+    setSendingDeleteReq(true);
+    try {
+      await client.post('/api/auth/delete-account-request', {
+        raison: deleteReason.trim() || 'Demande depuis l’application mobile',
+      });
+      setDeleteReqOpen(false);
+      setDeleteReason('');
+      Alert.alert(
+        'Demande envoyée',
+        'Votre demande de suppression de compte a été transmise à l’administration et aux RH.'
+      );
+    } catch (err) {
+      await AsyncStorage.setItem(
+        'talentsphere_delete_account_req',
+        JSON.stringify({
+          user_id: user?.id || null,
+          email: user?.email || '',
+          raison: deleteReason.trim(),
+          requested_at: new Date().toISOString(),
+        })
+      ).catch(() => {});
+      setDeleteReqOpen(false);
+      setDeleteReason('');
+      if (err?.status === 404 || err?.status === 405 || !err?.status) {
+        Alert.alert(
+          'Demande enregistrée',
+          'Votre demande a été enregistrée. Veuillez prévenir votre responsable RH pour finaliser la suppression.'
+        );
+      } else {
+        Alert.alert('Erreur', err?.message || 'Impossible d’envoyer la demande.');
+      }
+    } finally {
+      setSendingDeleteReq(false);
     }
   };
 
@@ -427,6 +470,34 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
         </Card>
       </TouchableOpacity>
 
+      <TouchableOpacity onPress={() => setPrivacyOpen(true)}>
+        <Card style={s.menuCard}>
+          <View style={s.row}>
+            <View style={s.leftRow}>
+              <Ionicons name="shield-checkmark-outline" size={18} color={colors.primary} />
+              <Text style={s.item}>Confidentialité &amp; données</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+          </View>
+        </Card>
+      </TouchableOpacity>
+
+      {user?.role !== ROLES.SUPERADMIN && (
+        <TouchableOpacity onPress={() => setDeleteReqOpen(true)}>
+          <Card style={s.menuCard}>
+            <View style={s.row}>
+              <View style={s.leftRow}>
+                <Ionicons name="person-remove-outline" size={18} color={colors.danger} />
+                <Text style={[s.item, { color: colors.dangerText }]}>
+                  Demander la suppression de mon compte
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+            </View>
+          </Card>
+        </TouchableOpacity>
+      )}
+
       {!employeeSelf && <Card style={s.menuCard}>
         <Text style={s.maintTitle}>Maintenance & session</Text>
         <Text style={s.subMuted} numberOfLines={2}>
@@ -534,6 +605,48 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
         onClose={() => setConsentOpen(false)}
         onSigned={(saved) => setConsentRecord(saved)}
       />
+
+      <PrivacyPolicyModal visible={privacyOpen} onClose={() => setPrivacyOpen(false)} />
+
+      <Modal
+        visible={deleteReqOpen}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setDeleteReqOpen(false)}
+      >
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={s.modalBackdrop}>
+            <View style={s.modalSheet}>
+              <Text style={[s.modalTitle, { color: colors.danger }]}>
+                Demander la suppression du compte
+              </Text>
+              <Text style={[s.subMuted, { marginBottom: 12, lineHeight: 18 }]}>
+                Votre demande d&apos;effacement de compte sera transmise à l&apos;administration de votre entreprise et au support.
+              </Text>
+              <TextInput
+                style={[s.pwdWrap, { padding: 12, minHeight: 82, textAlignVertical: 'top', color: colors.text }]}
+                placeholder="Motif éventuel (départ, retrait du consentement...)"
+                placeholderTextColor={colors.textMuted}
+                multiline
+                value={deleteReason}
+                onChangeText={setDeleteReason}
+              />
+              <Button
+                title="Confirmer la demande"
+                variant="danger"
+                loading={sendingDeleteReq}
+                onPress={handleRequestAccountDeletion}
+              />
+              <TouchableOpacity style={s.closeBtn} onPress={() => setDeleteReqOpen(false)}>
+                <Text style={[s.closeBtnText, { color: colors.textMuted }]}>Annuler</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </ScrollView>
   );
 }
