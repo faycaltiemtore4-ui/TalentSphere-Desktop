@@ -103,7 +103,9 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
       qc.invalidateQueries({ queryKey: ['pointeuses'] });
       qc.invalidateQueries({ queryKey: ['rfid-readers'] });
       qc.invalidateQueries({ queryKey: ['pointeuses-for-enrol'] });
+      qc.invalidateQueries({ queryKey: ['modules-all-pointeuses'] });
       qc.invalidateQueries({ queryKey: ['org-pointeuses'] });
+      qc.invalidateQueries({ queryKey: ['entreprises'] });
       setFeedback({ type: 'success', message: 'Pointeuse mise à jour' });
       if (selected) {
         setSelected((prev) => ({ ...prev, ...updated }));
@@ -800,6 +802,7 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
                   updateMutation.mutate({
                     id: selected.id,
                     payload: {
+                      ...(moveEntrepriseId ? { entreprise_id: moveEntrepriseId } : {}),
                       site_id: moveSiteId,
                       departement_id: moveDeptId || null,
                     },

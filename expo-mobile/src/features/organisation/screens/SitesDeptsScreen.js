@@ -147,6 +147,12 @@ export default function SitesDeptsScreen() {
       qc.invalidateQueries({ queryKey: ['user-scope-sites'] });
       qc.invalidateQueries({ queryKey: ['bulk-sites'] });
       qc.invalidateQueries({ queryKey: ['import-sites'] });
+      qc.invalidateQueries({ queryKey: ['pointeuses'] });
+      qc.invalidateQueries({ queryKey: ['org-pointeuses'] });
+      qc.invalidateQueries({ queryKey: ['pointeuses-for-enrol'] });
+      qc.invalidateQueries({ queryKey: ['rfid-readers'] });
+      qc.invalidateQueries({ queryKey: ['employes'] });
+      qc.invalidateQueries({ queryKey: ['org-employes'] });
       setSiteModalOpen(false);
       setEditingSite(null);
       if (selectedSite && vars.id === selectedSite.id) setSelectedSite(saved);
@@ -182,6 +188,12 @@ export default function SitesDeptsScreen() {
       qc.invalidateQueries({ queryKey: ['user-scope-sites'] });
       qc.invalidateQueries({ queryKey: ['bulk-sites'] });
       qc.invalidateQueries({ queryKey: ['import-sites'] });
+      qc.invalidateQueries({ queryKey: ['pointeuses'] });
+      qc.invalidateQueries({ queryKey: ['org-pointeuses'] });
+      qc.invalidateQueries({ queryKey: ['pointeuses-for-enrol'] });
+      qc.invalidateQueries({ queryKey: ['rfid-readers'] });
+      qc.invalidateQueries({ queryKey: ['employes'] });
+      qc.invalidateQueries({ queryKey: ['org-employes'] });
       if (selectedSite?.id === id) setSelectedSite(null);
       markLocalEntityMutation('site', id);
       notify({
@@ -212,6 +224,12 @@ export default function SitesDeptsScreen() {
       qc.invalidateQueries({ queryKey: ['eq-depts'] });
       qc.invalidateQueries({ queryKey: ['eq-all-depts'] });
       qc.invalidateQueries({ queryKey: ['horaire-ent-depts'] });
+      qc.invalidateQueries({ queryKey: ['pointeuses'] });
+      qc.invalidateQueries({ queryKey: ['org-pointeuses'] });
+      qc.invalidateQueries({ queryKey: ['pointeuses-for-enrol'] });
+      qc.invalidateQueries({ queryKey: ['rfid-readers'] });
+      qc.invalidateQueries({ queryKey: ['employes'] });
+      qc.invalidateQueries({ queryKey: ['org-employes'] });
       setDeptModalOpen(false);
       setEditingDept(null);
       setDeptNom('');
@@ -245,6 +263,12 @@ export default function SitesDeptsScreen() {
       qc.invalidateQueries({ queryKey: ['eq-depts'] });
       qc.invalidateQueries({ queryKey: ['eq-all-depts'] });
       qc.invalidateQueries({ queryKey: ['horaire-ent-depts'] });
+      qc.invalidateQueries({ queryKey: ['pointeuses'] });
+      qc.invalidateQueries({ queryKey: ['org-pointeuses'] });
+      qc.invalidateQueries({ queryKey: ['pointeuses-for-enrol'] });
+      qc.invalidateQueries({ queryKey: ['rfid-readers'] });
+      qc.invalidateQueries({ queryKey: ['employes'] });
+      qc.invalidateQueries({ queryKey: ['org-employes'] });
       markLocalEntityMutation('departement', id);
       notify({
         nature: 'departement',

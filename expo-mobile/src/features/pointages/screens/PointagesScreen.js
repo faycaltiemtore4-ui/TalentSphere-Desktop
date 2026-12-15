@@ -22,7 +22,7 @@ import { employesApi } from '../../employes/api';
 import { useEntreprisesWithModules } from '../../entreprises/hooks';
 import { useAuth } from '../../../hooks/useAuth';
 import { ROLES } from '../../../config/roles';
-import { METHODE_LABELS } from '../../../modules/registry';
+import { METHODE_LABELS, normalizeModuleCode } from '../../../modules/registry';
 import { exportToCSV, exportToPDF, printTableDocument } from '../../../utils/exportReports';
 import { clearLocalTasksForEmployees } from '../../../utils/payrollStore';
 import { notify } from '../../../utils/notifyBus';
@@ -284,8 +284,13 @@ export default function PointagesScreen({ defaultMethode = '' }) {
       if (String(ptDeptId || '') !== String(selectedDeptId)) return false;
     }
     if (activeMethode) {
-      const m = String(pt.methode || 'biometrie').toLowerCase();
-      if (m !== activeMethode) return false;
+      const rawM = String(pt.methode || 'biometrie').toLowerCase();
+      const normM = normalizeModuleCode(rawM) || rawM;
+      const matches =
+        activeMethode === 'qrcode'
+          ? normM === 'qrcode' || rawM === 'mobile'
+          : normM === activeMethode;
+      if (!matches) return false;
     }
     if (resultatFilter === 'rejets') {
       const resVal = String(pt.resultat || '').toLowerCase();

@@ -28,6 +28,7 @@ import { useModule } from '../../../hooks/useModule';
 import { ROLES } from '../../../config/roles';
 import { ACCESS, isAllowed } from '../../../config/access';
 import { PERMISSIONS, NIVEAU } from '../../../config/permissions';
+import { normalizeModuleCode } from '../../../modules/registry';
 import {
   generateTempPassword,
   resolveEmployeeLoginEmail,
@@ -1400,6 +1401,7 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
 
   const availablePointeuses = (pointeuses.data || []).filter(
     (p) =>
+      (normalizeModuleCode(p.type_appareil || 'biometrie') || 'biometrie') === 'biometrie' &&
       (!enrolEmp?.entreprise_id || String(p.entreprise_id) === String(enrolEmp.entreprise_id)) &&
       (!allowedSiteSet || (p.site_id != null && allowedSiteSet.has(String(p.site_id))))
   );

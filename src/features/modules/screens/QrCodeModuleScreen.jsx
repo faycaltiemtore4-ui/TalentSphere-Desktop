@@ -24,6 +24,7 @@ import PointagesScreen from '../../pointages/screens/PointagesScreen';
 import { useAuth } from '../../../hooks/useAuth';
 import { useScope as useAuthScope } from '../../../hooks/useScope';
 import { ROLES } from '../../../config/roles';
+import { normalizeModuleList } from '../../../modules/registry';
 import { useScope, useResolvedEntId } from '../../../context/ScopeContext';
 import ModuleScopeBar from '../../../components/ModuleScopeBar';
 import RealQrCode from '../../../components/ui/RealQrCode';
@@ -264,7 +265,7 @@ async function printEmployeeEnrollCard({ entrepriseNom, emp, payload }) {
 
 export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateAdmin }) {
   const qc = useQueryClient();
-  const { user, refreshProfile } = useAuth();
+  const { user, modules: sessionModules = [], refreshProfile } = useAuth();
   const { siteIds, isRestrictedToSites } = useAuthScope();
   const allowedSiteSet = useMemo(
     () => (isRestrictedToSites && Array.isArray(siteIds) ? new Set(siteIds.map(String)) : null),
@@ -274,7 +275,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
   const isEmployee = user?.role === ROLES.EMPLOYE;
   const employeeSelfId = user?.employe_id ?? user?.employee_id ?? null;
   const isGlobal = [ROLES.SUPERADMIN, ROLES.TECHNICIEN].includes(user?.role);
-  const { selectedSiteId, selectedDeptId, setSelectedSiteId } = useScope();
+  const { selectedSiteId, selectedDeptId, selectSite } = useScope();
 
   const entreprises = useEntreprisesWithModules();
   const allEnts = useMemo(() => entreprises.data || [], [entreprises.data]);
@@ -286,6 +287,9 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
   const effectiveEntId = useResolvedEntId(subscribedEnts, { allowAll: false });
   const targetEntId = effectiveEntId || (!isGlobal ? String(user?.entreprise_id || '') : '');
   const selectedEntObj = subscribedEnts.find((e) => String(e.id) === String(targetEntId));
+  const entrepriseNom = selectedEntObj?.nom || user?.entreprise_nom || '';
+  const hasSessionQrModule =
+    !isGlobal && normalizeModuleList(sessionModules).includes('qrcode') && Boolean(targetEntId);
 
   const [pointerSiteId, setPointerSiteId] = useState('');
   const [scannedQrValue, setScannedQrValue] = useState('');
@@ -448,6 +452,9 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
     mutationFn: ({ employeId, payload }) => employesApi.enrollMobile(employeId, payload),
     onSuccess: (res, vars) => {
       qc.invalidateQueries({ queryKey: ['mobile-enroll-emps'] });
+      qc.invalidateQueries({ queryKey: ['employes'] });
+      qc.invalidateQueries({ queryKey: ['org-employes'] });
+      qc.invalidateQueries({ queryKey: ['employes-lookup'] });
       const resolvedNom =
         vars.nom ||
         [res?.employe?.prenom || res?.prenom, res?.employe?.nom || res?.nom]
@@ -504,6 +511,8 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
       const empId = typeof emp === 'object' ? emp.id : emp;
       qc.invalidateQueries({ queryKey: ['mobile-enroll-emps'] });
       qc.invalidateQueries({ queryKey: ['employes'] });
+      qc.invalidateQueries({ queryKey: ['org-employes'] });
+      qc.invalidateQueries({ queryKey: ['employes-lookup'] });
       if (
         (enrolledInfo && String(enrolledInfo.employe_id) === String(empId)) ||
         (employeeSelfId && String(employeeSelfId) === String(empId))
@@ -566,6 +575,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
         if (synced > 0) {
           qc.invalidateQueries({ queryKey: ['qr-recent-clocks'] });
           qc.invalidateQueries({ queryKey: ['pointages'] });
+          qc.invalidateQueries({ queryKey: ['presences'] });
           setFeedback({
             type: 'success',
             message: `${synced} pointage(s) QR hors ligne synchronisé(s) avec succès.`,
@@ -599,6 +609,8 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
     mutationFn: (payload) => pointagesApi.pointageMobile(payload),
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['qr-recent-clocks'] });
+      qc.invalidateQueries({ queryKey: ['pointages'] });
+      qc.invalidateQueries({ queryKey: ['presences'] });
       setScannedQrValue('');
       if (!enrolledInfo && res?.employe?.id) {
         const restored = {
@@ -693,7 +705,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
 
       if (parsed.site_id) {
         setPointerSiteId(String(parsed.site_id));
-        setSelectedSiteId(String(parsed.site_id));
+        selectSite(String(parsed.site_id));
       }
 
       const siteFound =
@@ -719,7 +731,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
     [
       deviceId,
       enrollMobileMutation,
-      setSelectedSiteId,
+      selectSite,
       sites,
       targetEntId,
     ]
@@ -753,7 +765,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
     return <Loading />;
   }
 
-  if (subscribedEnts.length === 0) {
+  if (subscribedEnts.length === 0 && !hasSessionQrModule) {
     return (
       <Card>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
@@ -820,14 +832,21 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
     setCheckingLocation(true);
     try {
       const pos = await getBrowserPosition();
-      if (matchedSite.latitude != null && matchedSite.longitude != null) {
+      const hasSiteCoords =
+        matchedSite.latitude != null &&
+        matchedSite.longitude != null &&
+        matchedSite.latitude !== '' &&
+        matchedSite.longitude !== '' &&
+        Number.isFinite(Number(matchedSite.latitude)) &&
+        Number.isFinite(Number(matchedSite.longitude));
+      if (hasSiteCoords) {
         const dist = haversineDistanceMeters(
           pos.latitude,
           pos.longitude,
           matchedSite.latitude,
           matchedSite.longitude
         );
-        const rayon = Number(matchedSite.rayon_metres) || 100;
+        const rayon = Number(matchedSite.rayon_metres) > 0 ? Number(matchedSite.rayon_metres) : 100;
         if (Number.isFinite(dist) && dist > rayon) {
           const msg = `Vous n'êtes pas sur site (${dist} m de ${matchedSite.nom}, rayon autorisé : ${rayon} m).`;
           setFeedback({ type: 'error', message: msg });
@@ -876,7 +895,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
   const handleDownloadPoster = async (site, payload) => {
     try {
       await downloadSitePosterPdf({
-        entrepriseNom: selectedEntObj?.nom || '',
+        entrepriseNom,
         site,
         payload,
       });
@@ -889,7 +908,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
   const handlePrintPoster = async (site, payload) => {
     try {
       await printSitePosterHtml({
-        entrepriseNom: selectedEntObj?.nom || '',
+        entrepriseNom,
         site,
         payload,
       });
@@ -959,8 +978,16 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
                       <div style={{ fontSize: 12, color: colors.textMuted, marginTop: 2 }}>
                         {site.adresse || site.ville || 'Site'}
                       </div>
-                      <div style={{ marginTop: 6 }}>
+                      <div style={{ marginTop: 6, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         <Badge label="QR Code actif" tone="success" />
+                        {!(
+                          site.latitude != null &&
+                          site.longitude != null &&
+                          site.latitude !== '' &&
+                          site.longitude !== '' &&
+                          Number.isFinite(Number(site.latitude)) &&
+                          Number.isFinite(Number(site.longitude))
+                        ) && <Badge label="GPS non configuré" tone="warning" />}
                       </div>
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
                         <button
@@ -1036,7 +1063,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
       {activeTab === 'enrolement_mobile' && (
         <EmployeeMobileEnrollSection
           targetEntId={targetEntId}
-          entrepriseNom={selectedEntObj?.nom || ''}
+          entrepriseNom={entrepriseNom}
           selectedSiteId={selectedSiteId}
           selectedDeptId={selectedDeptId}
           allowedSiteSet={allowedSiteSet}
@@ -1399,7 +1426,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
                       onChange={(e) => {
                         const sid = e.target.value;
                         setPointerSiteId(sid);
-                        setSelectedSiteId(sid);
+                        selectSite(sid);
                         const found = sites.find((s) => String(s.id) === String(sid));
                         if (found) setScannedQrValue(buildSiteQrPayload(found));
                       }}
@@ -1567,6 +1594,11 @@ function EmployeeMobileEnrollSection({
   const [statusFilter, setStatusFilter] = useState('tous');
   const [selectedEmp, setSelectedEmp] = useState(null);
   const [confirmUnlinkEmpId, setConfirmUnlinkEmpId] = useState(null);
+
+  useEffect(() => {
+    setSelectedEmp(null);
+    setConfirmUnlinkEmpId(null);
+  }, [targetEntId, selectedSiteId, selectedDeptId]);
 
   const empQuery = useQuery({
     queryKey: ['mobile-enroll-emps', targetEntId, selectedSiteId, selectedDeptId],

@@ -15,6 +15,7 @@ import {
 } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import { Ionicons } from "@expo/vector-icons";
+import { useQueryClient } from "@tanstack/react-query";
 import api from "../services/api";
 import { getEntreprises, getSites, createSite } from "../services/entreprises";
 import { useAuth } from "../hooks/useAuth";
@@ -29,6 +30,7 @@ import { useThemeStyles } from '../theme/useThemeStyles';
 export default function InstallationAssistantScreen({ route, navigation }) {
   styles = useThemeStyles(makeStylesForTheme);
 
+  const qc = useQueryClient();
   const { entrepriseId: initialEntrepriseId } = route.params || {};
   const { token, user } = useAuth();
   const canSignPv = user?.role === ROLES.SUPERADMIN || user?.role === ROLES.TECHNICIEN;
@@ -115,6 +117,11 @@ export default function InstallationAssistantScreen({ route, navigation }) {
       });
       const sitesData = await getSites(selectedEntreprise, token);
       setSites(sitesData);
+      qc.invalidateQueries({ queryKey: ["sites-org"] });
+      qc.invalidateQueries({ queryKey: ["scope-sites"] });
+      qc.invalidateQueries({ queryKey: ["eq-sites"] });
+      qc.invalidateQueries({ queryKey: ["emp-form-sites"] });
+      qc.invalidateQueries({ queryKey: ["entreprises"] });
       setModalSiteVisible(false);
       setNomSite("");
       setAdresseSite("");
@@ -170,6 +177,10 @@ export default function InstallationAssistantScreen({ route, navigation }) {
         headers: { Authorization: `Bearer ${token}` },
       });
       setDepartements(response.data);
+      qc.invalidateQueries({ queryKey: ["depts-org"] });
+      qc.invalidateQueries({ queryKey: ["scope-depts"] });
+      qc.invalidateQueries({ queryKey: ["eq-depts"] });
+      qc.invalidateQueries({ queryKey: ["emp-form-depts"] });
       setModalDeptVisible(false);
       setNomDept("");
     } catch {
@@ -199,6 +210,11 @@ export default function InstallationAssistantScreen({ route, navigation }) {
         { headers: { Authorization: `Bearer ${token}` } },
       );
       setGeneratedCode(response.data);
+      qc.invalidateQueries({ queryKey: ["pointeuses"] });
+      qc.invalidateQueries({ queryKey: ["org-pointeuses"] });
+      qc.invalidateQueries({ queryKey: ["pointeuses-for-enrol"] });
+      qc.invalidateQueries({ queryKey: ["modules-all-pointeuses"] });
+      qc.invalidateQueries({ queryKey: ["entreprises"] });
       markLocalEntityMutation("equipement", response.data?.id);
       notify({
         nature: "equipement",
