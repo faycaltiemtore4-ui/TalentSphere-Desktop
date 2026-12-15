@@ -81,6 +81,110 @@ function extractIdsFromList(arr = []) {
     .map(String);
 }
 
+const ROLE_ORDER = [
+  ROLES.SUPERADMIN,
+  ROLES.ADMIN,
+  ROLES.RH,
+  ROLES.TECHNICIEN,
+  ROLES.EMPLOYE,
+];
+
+const ROLE_SHORT_LABELS = {
+  [ROLES.SUPERADMIN]: 'Superadmin',
+  [ROLES.ADMIN]: 'Admin',
+  [ROLES.RH]: 'RH',
+  [ROLES.TECHNICIEN]: 'Tech.',
+  [ROLES.EMPLOYE]: 'Employé',
+};
+
+const ROLE_DESCRIPTIONS = {
+  [ROLES.SUPERADMIN]: 'Accès complet à toute la plateforme',
+  [ROLES.ADMIN]: 'Administration et gestion des entreprises',
+  [ROLES.RH]: 'Gestion RH, présences et employés',
+  [ROLES.TECHNICIEN]: 'Installation, pointeuses et support multi-sites',
+  [ROLES.EMPLOYE]: 'Portail personnel et pointage employé',
+};
+
+function getRoleBadgeStyle(role) {
+  switch (role) {
+    case ROLES.SUPERADMIN:
+      return {
+        bg: colors.violetSoft,
+        border: colors.violetBorder,
+        text: colors.violetText,
+        accent: colors.violet,
+      };
+    case ROLES.ADMIN:
+      return {
+        bg: colors.infoSoft,
+        border: colors.infoBorder,
+        text: colors.infoText,
+        accent: colors.primary,
+      };
+    case ROLES.RH:
+      return {
+        bg: colors.warningSoft,
+        border: colors.warningBorder,
+        text: colors.warningText,
+        accent: colors.warning,
+      };
+    case ROLES.TECHNICIEN:
+      return {
+        bg: colors.tealSoft,
+        border: colors.tealBorder,
+        text: colors.tealText,
+        accent: colors.teal,
+      };
+    default:
+      return {
+        bg: colors.surfaceMuted,
+        border: colors.border,
+        text: colors.textMuted,
+        accent: colors.secondary,
+      };
+  }
+}
+
+function getUserDisplayName(u) {
+  return [u?.employe_prenom, u?.employe_nom].filter(Boolean).join(' ').trim();
+}
+
+function getRoleRank(role) {
+  const idx = ROLE_ORDER.indexOf(role);
+  return idx === -1 ? ROLE_ORDER.length : idx;
+}
+
+function sortUsersInGroup(items = []) {
+  return [...items].sort((a, b) => {
+    const roleDiff = getRoleRank(a.role) - getRoleRank(b.role);
+    if (roleDiff !== 0) return roleDiff;
+    const aDisabled = a.statut === 'desactive' ? 1 : 0;
+    const bDisabled = b.statut === 'desactive' ? 1 : 0;
+    if (aDisabled !== bDisabled) return aDisabled - bDisabled;
+    const entCmp = String(a.entreprise_nom || '').localeCompare(String(b.entreprise_nom || ''), 'fr');
+    if (entCmp !== 0) return entCmp;
+    const aLabel = getUserDisplayName(a) || a.email || '';
+    const bLabel = getUserDisplayName(b) || b.email || '';
+    return String(aLabel).localeCompare(String(bLabel), 'fr');
+  });
+}
+
+function formatRoleBreakdown(items = []) {
+  const counts = {};
+  for (const u of items) {
+    const r = u.role || 'autre';
+    counts[r] = (counts[r] || 0) + 1;
+  }
+  const parts = [];
+  for (const r of ROLE_ORDER) {
+    if (!counts[r]) continue;
+    const short = ROLE_SHORT_LABELS[r] || ROLE_LABELS[r] || r;
+    const label = counts[r] > 1 && r === ROLES.EMPLOYE ? 'Employés' : short;
+    parts.push(`${counts[r]} ${label}`);
+  }
+  return parts.join(' · ');
+}
+
 export default function UtilisateursScreen() {
   s = useThemeStyles(makeSForTheme);
 
@@ -93,6 +197,9 @@ export default function UtilisateursScreen() {
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [entFilter, setEntFilter] = useState('');
+  const [groupBy, setGroupBy] = useState(null);
+  const [collapsedMap, setCollapsedMap] = useState({});
 
   const [modalCreate, setModalCreate] = useState(false);
   const [editUser, setEditUser] = useState(null);
@@ -394,18 +501,236 @@ export default function UtilisateursScreen() {
     }
   };
 
-  const list = users.data || [];
-  const filteredUsers = useMemo(() => {
+  const list = useMemo(() => users.data || [], [users.data]);
+
+  const usersBeforeRoleFilter = useMemo(() => {
     const q = search.trim().toLowerCase();
     return list.filter((u) => {
-      if (q && !`${u.email || ''} ${u.entreprise_nom || ''}`.toLowerCase().includes(q)) return false;
-      if (roleFilter !== 'all' && u.role !== roleFilter) return false;
+      if (q) {
+        const haystack = [
+          u.email,
+          u.employe_prenom,
+          u.employe_nom,
+          u.employe_matricule,
+          u.entreprise_nom,
+          ROLE_LABELS[u.role],
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
       const isDesactive = u.statut === 'desactive';
       if (statusFilter === 'actif' && isDesactive) return false;
       if (statusFilter === 'desactive' && !isDesactive) return false;
+      if (entFilter && String(u.entreprise_id || '') !== String(entFilter)) return false;
       return true;
     });
-  }, [list, search, roleFilter, statusFilter]);
+  }, [list, search, statusFilter, entFilter]);
+
+  const roleCounts = useMemo(() => {
+    const counts = { all: usersBeforeRoleFilter.length };
+    for (const r of Object.keys(ROLE_LABELS)) counts[r] = 0;
+    for (const u of usersBeforeRoleFilter) {
+      counts[u.role] = (counts[u.role] || 0) + 1;
+    }
+    return counts;
+  }, [usersBeforeRoleFilter]);
+
+  const filteredUsers = useMemo(() => {
+    if (roleFilter === 'all') return usersBeforeRoleFilter;
+    return usersBeforeRoleFilter.filter((u) => u.role === roleFilter);
+  }, [usersBeforeRoleFilter, roleFilter]);
+
+  const distinctEntreprisesCount = useMemo(() => {
+    const keys = new Set();
+    for (const u of list) {
+      if (u.entreprise_id) keys.add(`id:${u.entreprise_id}`);
+      else if (u.entreprise_nom) keys.add(`nom:${u.entreprise_nom}`);
+    }
+    return keys.size;
+  }, [list]);
+
+  const effectiveGroupBy = groupBy ?? (distinctEntreprisesCount > 1 && !entFilter ? 'entreprise' : 'role');
+  const hasActiveSearch = Boolean(search.trim());
+
+  const sections = useMemo(() => {
+    if (filteredUsers.length === 0) return [];
+
+    if (effectiveGroupBy === 'role') {
+      const buckets = new Map();
+      for (const u of filteredUsers) {
+        const r = u.role || 'autre';
+        if (!buckets.has(r)) buckets.set(r, []);
+        buckets.get(r).push(u);
+      }
+      const orderedRoles = [
+        ...ROLE_ORDER.filter((r) => buckets.has(r)),
+        ...[...buckets.keys()].filter((r) => !ROLE_ORDER.includes(r)),
+      ];
+      return orderedRoles.map((r) => {
+        const items = sortUsersInGroup(buckets.get(r));
+        const activeCount = items.filter((u) => u.statut !== 'desactive').length;
+        const disabledCount = items.length - activeCount;
+        const style = getRoleBadgeStyle(r);
+        return {
+          key: `role:${r}`,
+          kind: 'role',
+          accentColor: style.accent,
+          title: ROLE_LABELS[r] || r,
+          subtitle: `${ROLE_DESCRIPTIONS[r] || 'Comptes utilisateurs'}${disabledCount > 0 ? ` • ${activeCount} actif(s), ${disabledCount} désactivé(s)` : ''}`,
+          items,
+          defaultCollapsed:
+            r === ROLES.EMPLOYE &&
+            filteredUsers.length > 15 &&
+            roleFilter === 'all' &&
+            !hasActiveSearch,
+        };
+      });
+    }
+
+    const globalUsers = [];
+    const entMap = new Map();
+    for (const u of filteredUsers) {
+      const isGlobal = u.role === ROLES.SUPERADMIN || (u.role === ROLES.TECHNICIEN && !u.entreprise_id);
+      if (isGlobal) {
+        globalUsers.push(u);
+        continue;
+      }
+      const entKey = u.entreprise_id
+        ? `id:${u.entreprise_id}`
+        : u.entreprise_nom
+        ? `nom:${u.entreprise_nom}`
+        : '__none__';
+      if (!entMap.has(entKey)) {
+        entMap.set(entKey, {
+          entKey,
+          name: u.entreprise_nom || 'Sans entreprise rattachée',
+          isNone: entKey === '__none__',
+          items: [],
+        });
+      }
+      entMap.get(entKey).items.push(u);
+    }
+
+    const out = [];
+    if (globalUsers.length > 0) {
+      const sortedGlobal = sortUsersInGroup(globalUsers);
+      out.push({
+        key: 'ent:__global__',
+        kind: 'global',
+        accentColor: colors.violet,
+        title: 'Direction & Support global',
+        subtitle: formatRoleBreakdown(sortedGlobal),
+        items: sortedGlobal,
+        defaultCollapsed: false,
+      });
+    }
+
+    const sortedEnterprises = [...entMap.values()].sort((a, b) => {
+      if (a.isNone !== b.isNone) return a.isNone ? 1 : -1;
+      return String(a.name).localeCompare(String(b.name), 'fr');
+    });
+
+    for (const ent of sortedEnterprises) {
+      const sortedItems = sortUsersInGroup(ent.items);
+      const managementItems = sortedItems.filter((u) => u.role !== ROLES.EMPLOYE);
+      const employeeItems = sortedItems.filter((u) => u.role === ROLES.EMPLOYE);
+      const hasSplitEmployees = managementItems.length > 0 && employeeItems.length > 0;
+      const empSubKey = `emp-sub:ent:${ent.entKey}`;
+      const empDefaultCollapsed =
+        employeeItems.length > 4 && roleFilter === 'all' && !hasActiveSearch;
+
+      out.push({
+        key: `ent:${ent.entKey}`,
+        kind: 'entreprise',
+        accentColor: ent.isNone ? colors.secondary : colors.primary,
+        title: ent.name,
+        subtitle: formatRoleBreakdown(sortedItems),
+        items: sortedItems,
+        managementItems,
+        employeeItems,
+        hasSplitEmployees,
+        empSubKey,
+        empDefaultCollapsed,
+        defaultCollapsed: false,
+      });
+    }
+    return out;
+  }, [filteredUsers, effectiveGroupBy, roleFilter, hasActiveSearch]);
+
+  const isCollapsed = (key, defaultCollapsed = false) =>
+    collapsedMap[key] !== undefined ? collapsedMap[key] : defaultCollapsed;
+
+  const toggleSection = (key, defaultCollapsed = false) => {
+    setCollapsedMap((prev) => ({
+      ...prev,
+      [key]: !(prev[key] !== undefined ? prev[key] : defaultCollapsed),
+    }));
+  };
+
+  const collapsibleKeys = useMemo(() => {
+    const keys = [];
+    for (const sec of sections) {
+      keys.push({ key: sec.key, defaultCollapsed: sec.defaultCollapsed });
+      if (sec.hasSplitEmployees) {
+        keys.push({ key: sec.empSubKey, defaultCollapsed: sec.empDefaultCollapsed });
+      }
+    }
+    return keys;
+  }, [sections]);
+
+  const areAllExpanded =
+    collapsibleKeys.length > 0 &&
+    collapsibleKeys.every(({ key, defaultCollapsed }) => !isCollapsed(key, defaultCollapsed));
+
+  const toggleAllSections = () => {
+    const nextValue = areAllExpanded;
+    const nextMap = {};
+    for (const { key } of collapsibleKeys) {
+      nextMap[key] = nextValue;
+    }
+    setCollapsedMap(nextMap);
+  };
+
+  const displayRows = useMemo(() => {
+    const rows = [];
+    for (const sec of sections) {
+      const secCollapsed = collapsedMap[sec.key] !== undefined ? collapsedMap[sec.key] : sec.defaultCollapsed;
+      rows.push({
+        key: `hdr:${sec.key}`,
+        type: 'header',
+        section: sec,
+        collapsed: secCollapsed,
+      });
+      if (secCollapsed) continue;
+      if (sec.hasSplitEmployees) {
+        for (const u of sec.managementItems) {
+          rows.push({ key: `usr:${u.id}`, type: 'user', user: u });
+        }
+        const subCollapsed =
+          collapsedMap[sec.empSubKey] !== undefined ? collapsedMap[sec.empSubKey] : sec.empDefaultCollapsed;
+        rows.push({
+          key: `sub:${sec.empSubKey}`,
+          type: 'subHeader',
+          subKey: sec.empSubKey,
+          defaultCollapsed: sec.empDefaultCollapsed,
+          count: sec.employeeItems.length,
+          collapsed: subCollapsed,
+        });
+        if (!subCollapsed) {
+          for (const u of sec.employeeItems) {
+            rows.push({ key: `usr:${u.id}`, type: 'user', user: u });
+          }
+        }
+      } else {
+        for (const u of sec.items) {
+          rows.push({ key: `usr:${u.id}`, type: 'user', user: u });
+        }
+      }
+    }
+    return rows;
+  }, [sections, collapsedMap]);
 
   if (users.isLoading) return <Loading />;
   if (users.error) return <ErrorState message={users.error.message} onRetry={users.refetch} />;
@@ -430,12 +755,40 @@ export default function UtilisateursScreen() {
 
       <TextInput
         style={s.input}
-        placeholder="Rechercher par e-mail ou entreprise..."
+        placeholder="Rechercher (nom, e-mail, entreprise, rôle)..."
         placeholderTextColor={colors.textMuted}
         autoCapitalize="none"
         value={search}
         onChangeText={setSearch}
       />
+
+      {(entreprises.data || []).length > 1 && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={s.horizList}
+          contentContainerStyle={{ alignItems: 'center', paddingRight: 8 }}
+        >
+          <TouchableOpacity
+            style={[s.chip, !entFilter && { backgroundColor: colors.accentSurface, borderColor: colors.primary }]}
+            onPress={() => setEntFilter('')}
+          >
+            <Text style={[s.chipText, !entFilter && { color: colors.primary }]}>Toutes entreprises</Text>
+          </TouchableOpacity>
+          {(entreprises.data || []).map((ent) => {
+            const active = String(entFilter) === String(ent.id);
+            return (
+              <TouchableOpacity
+                key={`ent-${ent.id}`}
+                style={[s.chip, active && { backgroundColor: colors.accentSurface, borderColor: colors.primary }]}
+                onPress={() => setEntFilter(active ? '' : String(ent.id))}
+              >
+                <Text style={[s.chipText, active && { color: colors.primary }]}>{ent.nom}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      )}
 
       <ScrollView
         horizontal
@@ -461,105 +814,221 @@ export default function UtilisateursScreen() {
         })}
         {[['all', 'Tous rôles'], ...Object.entries(ROLE_LABELS)].map(([k, lbl]) => {
           const active = roleFilter === k;
+          const count = roleCounts[k] ?? 0;
           return (
             <TouchableOpacity
               key={`rl-${k}`}
-              style={[s.chip, active && s.chipActive]}
+              style={[s.chip, active && s.chipActive, !active && count === 0 && k !== 'all' && { opacity: 0.55 }]}
               onPress={() => setRoleFilter(k)}
             >
-              <Text style={[s.chipText, active && s.chipTextActive]}>{lbl}</Text>
+              <Text style={[s.chipText, active && s.chipTextActive]}>
+                {lbl} ({count})
+              </Text>
             </TouchableOpacity>
           );
         })}
       </ScrollView>
 
+      {filteredUsers.length > 0 && (
+        <View style={s.subdivBar}>
+          <View style={s.subdivLeft}>
+            <TouchableOpacity
+              style={[s.subdivBtn, effectiveGroupBy === 'entreprise' && s.subdivBtnActive]}
+              onPress={() => setGroupBy('entreprise')}
+            >
+              <Ionicons
+                name="business-outline"
+                size={13}
+                color={effectiveGroupBy === 'entreprise' ? colors.primary : colors.textMuted}
+              />
+              <Text style={[s.subdivBtnText, effectiveGroupBy === 'entreprise' && { color: colors.primary }]}>
+                Entreprise
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[s.subdivBtn, effectiveGroupBy === 'role' && s.subdivBtnActive]}
+              onPress={() => setGroupBy('role')}
+            >
+              <Ionicons
+                name="people-outline"
+                size={13}
+                color={effectiveGroupBy === 'role' ? colors.primary : colors.textMuted}
+              />
+              <Text style={[s.subdivBtnText, effectiveGroupBy === 'role' && { color: colors.primary }]}>
+                Rôle
+              </Text>
+            </TouchableOpacity>
+          </View>
+          {collapsibleKeys.length > 0 && (
+            <TouchableOpacity style={s.collapseAllBtn} onPress={toggleAllSections}>
+              <Text style={s.collapseAllText}>
+                {areAllExpanded ? 'Tout replier' : 'Tout déplier'}
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
+
       <FlatList
-        data={filteredUsers}
-        keyExtractor={(u) => String(u.id)}
+        data={displayRows}
+        keyExtractor={(row) => row.key}
         contentContainerStyle={{ paddingBottom: 32 }}
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={users.isRefetching} onRefresh={users.refetch} />}
         ListEmptyComponent={<EmptyState message="Aucun utilisateur" />}
-        renderItem={({ item: u }) => {
+        renderItem={({ item: row }) => {
+          if (row.type === 'header') {
+            const sec = row.section;
+            const iconName =
+              sec.kind === 'entreprise'
+                ? 'business-outline'
+                : sec.kind === 'global'
+                ? 'shield-checkmark-outline'
+                : 'people-outline';
+            return (
+              <TouchableOpacity
+                style={[s.sectionHeader, { borderLeftColor: sec.accentColor || colors.primary }]}
+                onPress={() => toggleSection(sec.key, sec.defaultCollapsed)}
+              >
+                <View style={s.sectionHeaderLeft}>
+                  <Ionicons name={iconName} size={16} color={sec.accentColor || colors.primary} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={s.sectionTitle} numberOfLines={1}>
+                      {sec.title}
+                    </Text>
+                    {!!sec.subtitle && (
+                      <Text style={s.sectionSubtitle} numberOfLines={2}>
+                        {sec.subtitle}
+                      </Text>
+                    )}
+                  </View>
+                </View>
+                <View style={s.sectionHeaderRight}>
+                  <View style={s.sectionCountBadge}>
+                    <Text style={s.sectionCountText}>{sec.items.length}</Text>
+                  </View>
+                  <Ionicons
+                    name={row.collapsed ? 'chevron-forward' : 'chevron-down'}
+                    size={16}
+                    color={colors.textMuted}
+                  />
+                </View>
+              </TouchableOpacity>
+            );
+          }
+
+          if (row.type === 'subHeader') {
+            return (
+              <TouchableOpacity
+                style={s.empSubHeader}
+                onPress={() => toggleSection(row.subKey, row.defaultCollapsed)}
+              >
+                <Text style={s.empSubTitle}>Comptes employés ({row.count})</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <Text style={s.empSubAction}>{row.collapsed ? 'Afficher' : 'Masquer'}</Text>
+                  <Ionicons
+                    name={row.collapsed ? 'chevron-forward' : 'chevron-down'}
+                    size={14}
+                    color={colors.primary}
+                  />
+                </View>
+              </TouchableOpacity>
+            );
+          }
+
+          const u = row.user;
           const isDesactive = u.statut === 'desactive';
           const isSelf = String(u.id) === String(ctx.user?.id);
           const canManageScope =
             canWriteUsers &&
             ((u.role === ROLES.TECHNICIEN && isSuperadmin) ||
               (['admin', 'rh', 'employe'].includes(u.role) && Boolean(u.entreprise_id)));
+          const displayName = getUserDisplayName(u);
+          const roleStyle = getRoleBadgeStyle(u.role);
 
           return (
-            <Card>
-              <View style={s.cardHeader}>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={s.email}>{u.email}</Text>
-                  <Text style={s.muted}>
-                    {ROLE_LABELS[u.role] || u.role}
-                    {u.entreprise_nom ? ` • ${u.entreprise_nom}` : ''}
-                    {['admin', 'rh', 'employe'].includes(u.role)
-                      ? ` • ${u.portee === 'sites' ? 'Portée : sites' : 'Portée : entreprise'}`
-                      : ''}
-                  </Text>
-                </View>
-                <View style={{ alignItems: 'flex-end', gap: 4, flexShrink: 0 }}>
-                  <Badge label={ROLE_LABELS[u.role] || u.role} tone="neutral" />
-                  <Badge
-                    label={isDesactive ? 'Désactivé' : 'Actif'}
-                    tone={isDesactive ? 'danger' : 'success'}
-                  />
-                </View>
-              </View>
-
-              {u.role !== ROLES.SUPERADMIN && canWriteUsers && (
-                <View style={s.actionsRow}>
-                  <TouchableOpacity style={s.actionBtn} onPress={() => openEditUser(u)}>
-                    <Ionicons name="create-outline" size={15} color={colors.primary} />
-                    <Text style={s.actionText}>Modifier</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={s.actionBtn} onPress={() => openPermissions(u)}>
-                    <Ionicons name="shield-checkmark-outline" size={15} color={colors.primary} />
-                    <Text style={s.actionText}>Droits</Text>
-                  </TouchableOpacity>
-                  {canManageScope && (
-                    <TouchableOpacity style={s.actionBtn} onPress={() => openScope(u)}>
-                      <Ionicons name="location-outline" size={15} color={colors.primary} />
-                      <Text style={s.actionText}>Portée</Text>
-                    </TouchableOpacity>
-                  )}
-                  {!isSelf && (
-                    <TouchableOpacity
+            <View style={s.sectionCardWrap}>
+              <Card>
+                <View style={s.cardHeader}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={s.email}>{displayName || u.email}</Text>
+                    {!!displayName && <Text style={s.muted}>{u.email}</Text>}
+                    <Text style={s.muted}>
+                      {u.entreprise_nom || (u.role === ROLES.SUPERADMIN ? 'Plateforme globale' : 'Multi-entreprises')}
+                      {['admin', 'rh', 'employe'].includes(u.role)
+                        ? ` • ${u.portee === 'sites' ? 'Portée : sites' : 'Portée : entreprise'}`
+                        : ''}
+                    </Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end', gap: 4, flexShrink: 0 }}>
+                    <View
                       style={[
-                        s.actionBtn,
-                        {
-                          borderColor: isDesactive ? colors.successBorder : colors.dangerBorder,
-                          backgroundColor: isDesactive ? colors.successSoft : colors.dangerSoft,
-                        },
+                        s.rolePill,
+                        { backgroundColor: roleStyle.bg, borderColor: roleStyle.border },
                       ]}
-                      onPress={() =>
-                        toggleStatutMutation.mutate({
-                          id: u.id,
-                          statut: isDesactive ? 'actif' : 'desactive',
-                        })
-                      }
                     >
-                      <Ionicons
-                        name="power-outline"
-                        size={15}
-                        color={isDesactive ? colors.successText : colors.dangerText}
-                      />
-                      <Text
-                        style={[
-                          s.actionText,
-                          { color: isDesactive ? colors.successText : colors.dangerText },
-                        ]}
-                      >
-                        {isDesactive ? 'Activer' : 'Désactiver'}
+                      <Text style={[s.rolePillText, { color: roleStyle.text }]}>
+                        {ROLE_LABELS[u.role] || u.role}
                       </Text>
-                    </TouchableOpacity>
-                  )}
+                    </View>
+                    <Badge
+                      label={isDesactive ? 'Désactivé' : 'Actif'}
+                      tone={isDesactive ? 'danger' : 'success'}
+                    />
+                  </View>
                 </View>
-              )}
-            </Card>
+
+                {u.role !== ROLES.SUPERADMIN && canWriteUsers && (
+                  <View style={s.actionsRow}>
+                    <TouchableOpacity style={s.actionBtn} onPress={() => openEditUser(u)}>
+                      <Ionicons name="create-outline" size={15} color={colors.primary} />
+                      <Text style={s.actionText}>Modifier</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={s.actionBtn} onPress={() => openPermissions(u)}>
+                      <Ionicons name="shield-checkmark-outline" size={15} color={colors.primary} />
+                      <Text style={s.actionText}>Droits</Text>
+                    </TouchableOpacity>
+                    {canManageScope && (
+                      <TouchableOpacity style={s.actionBtn} onPress={() => openScope(u)}>
+                        <Ionicons name="location-outline" size={15} color={colors.primary} />
+                        <Text style={s.actionText}>Portée</Text>
+                      </TouchableOpacity>
+                    )}
+                    {!isSelf && (
+                      <TouchableOpacity
+                        style={[
+                          s.actionBtn,
+                          {
+                            borderColor: isDesactive ? colors.successBorder : colors.dangerBorder,
+                            backgroundColor: isDesactive ? colors.successSoft : colors.dangerSoft,
+                          },
+                        ]}
+                        onPress={() =>
+                          toggleStatutMutation.mutate({
+                            id: u.id,
+                            statut: isDesactive ? 'actif' : 'desactive',
+                          })
+                        }
+                      >
+                        <Ionicons
+                          name="power-outline"
+                          size={15}
+                          color={isDesactive ? colors.successText : colors.dangerText}
+                        />
+                        <Text
+                          style={[
+                            s.actionText,
+                            { color: isDesactive ? colors.successText : colors.dangerText },
+                          ]}
+                        >
+                          {isDesactive ? 'Activer' : 'Désactiver'}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                )}
+              </Card>
+            </View>
           );
         }}
       />
@@ -1104,5 +1573,98 @@ const makeSForTheme = () => StyleSheet.create({
     fontWeight: '600',
     color: colors.text,
   },
+  subdivBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    marginBottom: 10,
+    gap: 8,
+  },
+  subdivLeft: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  subdivBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceMuted,
+  },
+  subdivBtnActive: {
+    borderColor: colors.primary,
+    backgroundColor: colors.accentSurface,
+  },
+  subdivBtnText: { fontSize: 12, fontWeight: '700', color: colors.text },
+  collapseAllBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceMuted,
+  },
+  collapseAllText: { fontSize: 11, fontWeight: '700', color: colors.textMuted },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderLeftWidth: 4,
+    borderRadius: radius.md,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    marginTop: 6,
+    marginBottom: 8,
+  },
+  sectionHeaderLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 },
+  sectionHeaderRight: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
+  sectionTitle: { fontSize: 14, fontWeight: '700', color: colors.text },
+  sectionSubtitle: { fontSize: 11, color: colors.textMuted, marginTop: 1 },
+  sectionCountBadge: {
+    backgroundColor: colors.accentSurface,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  sectionCountText: { fontSize: 12, fontWeight: '700', color: colors.primary },
+  sectionCardWrap: {
+    paddingLeft: 8,
+    borderLeftWidth: 2,
+    borderLeftColor: colors.border,
+  },
+  empSubHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginLeft: 8,
+    marginBottom: 8,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceMuted,
+  },
+  empSubTitle: { fontSize: 12, fontWeight: '700', color: colors.text },
+  empSubAction: { fontSize: 12, fontWeight: '700', color: colors.primary },
+  rolePill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  rolePillText: { fontSize: 11, fontWeight: '700' },
 });
 let s = makeSForTheme();
