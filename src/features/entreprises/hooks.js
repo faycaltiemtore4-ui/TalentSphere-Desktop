@@ -6,6 +6,7 @@ import { usePermission } from '../../hooks/usePermission';
 import { useAuth } from '../../hooks/useAuth';
 import { PERMISSIONS, NIVEAU } from '../../config/permissions';
 import { ROLES } from '../../config/roles';
+import { normalizeModuleList } from '../../modules/registry';
 
 export const useEntreprises = () => {
   const canRead = usePermission(PERMISSIONS.GERER_ENTREPRISES, NIVEAU.LECTURE);
@@ -25,9 +26,10 @@ export const useCreateEntreprise = () => {
 };
 
 /**
- * Retourne les entreprises enrichies avec `modules_actifs: string[]`.
- * - Pour SuperAdmin / Technicien : interroge les modules de chaque entreprise (mis en cache).
- * - Pour les rôles d'entreprise : utilise `modules` de la session courante.
+ * Retourne les entreprises enrichies avec `modules_actifs: string[]` (codes normalisés).
+ * - Pour SuperAdmin / Technicien : privilégie le catalogue live `/api/admin/entreprises/:id/modules`
+ *   lorsqu'il est chargé, sinon normalise `ent.modules_actifs`.
+ * - Pour les rôles d'entreprise : normalise `ent.modules_actifs` ou utilise `modules` de la session.
  */
 export function useEntreprisesWithModules() {
   const { user, modules: sessionModules = [] } = useAuth();
@@ -40,25 +42,38 @@ export function useEntreprisesWithModules() {
       ? list.map((ent) => ({
           queryKey: ['entreprise-modules', ent.id],
           queryFn: () => modulesApi.forEntreprise(ent.id),
-          staleTime: 60 * 1000,
-          enabled: !Array.isArray(ent.modules_actifs),
+          staleTime: 30 * 1000,
+          enabled: Boolean(ent.id),
         }))
       : [],
   });
 
   const enriched = useMemo(() => {
+    const normalizedSession = normalizeModuleList(sessionModules);
     return list.map((ent, idx) => {
-      if (Array.isArray(ent.modules_actifs)) {
-        return ent;
+      if (isGlobal) {
+        const cat = moduleQueries[idx]?.data;
+        if (Array.isArray(cat)) {
+          return { ...ent, modules_actifs: normalizeModuleList(cat) };
+        }
+        const rawFallback = Array.isArray(ent.modules_actifs)
+          ? ent.modules_actifs
+          : Array.isArray(ent.modules)
+            ? ent.modules
+            : [];
+        return { ...ent, modules_actifs: normalizeModuleList(rawFallback) };
       }
-      if (!isGlobal) {
-        return { ...ent, modules_actifs: sessionModules };
-      }
-      const cat = moduleQueries[idx]?.data;
-      const activeCodes = Array.isArray(cat)
-        ? cat.filter((m) => m.active).map((m) => m.code)
-        : [];
-      return { ...ent, modules_actifs: activeCodes };
+
+      const rawEntMods = Array.isArray(ent.modules_actifs)
+        ? ent.modules_actifs
+        : Array.isArray(ent.modules)
+          ? ent.modules
+          : null;
+      const normalizedEntMods = rawEntMods ? normalizeModuleList(rawEntMods) : [];
+      return {
+        ...ent,
+        modules_actifs: normalizedEntMods.length > 0 ? normalizedEntMods : normalizedSession,
+      };
     });
   }, [list, isGlobal, sessionModules, moduleQueries]);
 

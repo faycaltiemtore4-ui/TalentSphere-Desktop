@@ -24,6 +24,7 @@ import { ROLES } from '../../../config/roles';
 import client from '../../../services/http/client';
 import Can from '../../../components/Can';
 import { ACCESS } from '../../../config/access';
+import { normalizeModuleCode } from '../../../modules/registry';
 import { useScope, useResolvedEntId } from '../../../context/ScopeContext';
 import { useScope as useAuthScope } from '../../../hooks/useScope';
 import ModuleScopeBar from '../../../components/ModuleScopeBar';
@@ -104,6 +105,9 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
     mutationFn: ({ id, payload }) => pointeusesApi.update(id, payload),
     onSuccess: (updated, vars) => {
       qc.invalidateQueries({ queryKey: ['pointeuses'] });
+      qc.invalidateQueries({ queryKey: ['rfid-readers'] });
+      qc.invalidateQueries({ queryKey: ['pointeuses-for-enrol'] });
+      qc.invalidateQueries({ queryKey: ['org-pointeuses'] });
       if (selected) setSelected((prev) => ({ ...prev, ...updated }));
       markLocalEntityMutation('equipement', vars.id);
       notify({
@@ -192,6 +196,10 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
     onSuccess: (_, id) => {
       markLocalEntityMutation('equipement', id);
       qc.invalidateQueries({ queryKey: ['pointeuses'] });
+      qc.invalidateQueries({ queryKey: ['rfid-readers'] });
+      qc.invalidateQueries({ queryKey: ['pointeuses-for-enrol'] });
+      qc.invalidateQueries({ queryKey: ['modules-all-pointeuses'] });
+      qc.invalidateQueries({ queryKey: ['org-pointeuses'] });
       setConfirmAction('');
       const oldName = selected?.nom || selected?.serial || '';
       setSelected(null);
@@ -296,9 +304,8 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
 
   const list = rawList.filter((p) => {
     if (moduleFilter) {
-      const pType = String(p.type_appareil || 'biometrie').toLowerCase();
-      if (moduleFilter === 'biometrie' && pType !== 'biometrie') return false;
-      if (moduleFilter !== 'biometrie' && pType !== moduleFilter) return false;
+      const pMod = normalizeModuleCode(p.type_appareil || 'biometrie') || 'biometrie';
+      if (pMod !== moduleFilter) return false;
       if (!entreprises.isModulesLoading && p.entreprise_id && !subscribedEntIds.has(String(p.entreprise_id))) {
         return false;
       }

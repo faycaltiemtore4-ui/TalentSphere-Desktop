@@ -4,7 +4,7 @@ import { RefreshCw, Search, AlertTriangle } from 'lucide-react';
 import { useEntreprisesWithModules } from '../../entreprises/hooks';
 import { useEntrepriseModules, useToggleModule } from '../hooks';
 import { pointeusesApi } from '../../pointeuses/api';
-import { MODULE_REGISTRY } from '../../../modules/registry';
+import { MODULE_REGISTRY, normalizeModuleCode } from '../../../modules/registry';
 import Card from '../../../components/ui/Card';
 import Badge from '../../../components/ui/Badge';
 import { Loading, EmptyState, ErrorState } from '../../../components/feedback/States';
@@ -51,7 +51,8 @@ function EntrepriseModules({ entreprise, deviceCountsByMod, onError }) {
 
   const handleSwitchClick = (m) => {
     const nextEnable = !m.active;
-    const attached = deviceCountsByMod[m.code] || 0;
+    const modKey = normalizeModuleCode(m.code) || m.code;
+    const attached = deviceCountsByMod[modKey] || 0;
     if (!nextEnable && attached > 0) {
       setConfirmOff({ module: m, attached });
       return;
@@ -90,7 +91,8 @@ function EntrepriseModules({ entreprise, deviceCountsByMod, onError }) {
         <div style={{ color: colors.textMuted, fontSize: 13 }}>Aucun module configuré</div>
       ) : (
         catalogue.map((m) => {
-          const attached = deviceCountsByMod[m.code] || 0;
+          const modKey = normalizeModuleCode(m.code) || m.code;
+          const attached = deviceCountsByMod[modKey] || 0;
           return (
             <div
               key={m.code}

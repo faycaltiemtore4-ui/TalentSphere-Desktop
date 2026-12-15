@@ -55,8 +55,39 @@ export const METHODE_LABELS = {
   mobile: 'Mobile',
 };
 
+export function normalizeModuleCode(item) {
+  if (!item) return null;
+  if (typeof item === 'object') {
+    if (item.active === false || item.actif === false || item.enabled === false) return null;
+    item = item.code || item.module || item.nom || item.name;
+  }
+  const s = String(item || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (!s) return null;
+  if (s === 'qr' || s === 'qr_code' || s === 'qr-code' || s === 'qrcode_site' || s.includes('qrcode')) {
+    return 'qrcode';
+  }
+  if (s === 'bio' || s.includes('biometrie') || s.includes('empreinte')) return 'biometrie';
+  if (s.includes('rfid') || s.includes('badge')) return 'rfid';
+  return s;
+}
+
+export function normalizeModuleList(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const set = new Set();
+  for (const item of rawList) {
+    const code = normalizeModuleCode(item);
+    if (code) set.add(code);
+  }
+  return Array.from(set);
+}
+
 export function getModuleMeta(code) {
-  return MODULE_REGISTRY.find((m) => m.code === code) || null;
+  const norm = normalizeModuleCode(code) || code;
+  return MODULE_REGISTRY.find((m) => m.code === norm) || null;
 }
 
 export function getModuleForDeviceType(typeAppareil) {

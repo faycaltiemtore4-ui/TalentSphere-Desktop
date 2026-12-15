@@ -724,6 +724,11 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
       const saved = result?.saved || result;
       qc.invalidateQueries({ queryKey: ['employes'] });
       qc.invalidateQueries({ queryKey: ['rapports-emp-lookup'] });
+      qc.invalidateQueries({ queryKey: ['mobile-enroll-emps'] });
+      qc.invalidateQueries({ queryKey: ['rfid-badges-employes'] });
+      qc.invalidateQueries({ queryKey: ['employes-lookup'] });
+      qc.invalidateQueries({ queryKey: ['org-employes'] });
+      qc.invalidateQueries({ queryKey: ['utilisateurs-employes'] });
       if (result?.createdAccount) {
         qc.invalidateQueries({ queryKey: ['utilisateurs'] });
       }
@@ -767,6 +772,12 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
     mutationFn: (id) => employesApi.reactivate(id),
     onSuccess: (_, id) => {
       qc.invalidateQueries({ queryKey: ['employes'] });
+      qc.invalidateQueries({ queryKey: ['rapports-emp-lookup'] });
+      qc.invalidateQueries({ queryKey: ['mobile-enroll-emps'] });
+      qc.invalidateQueries({ queryKey: ['rfid-badges-employes'] });
+      qc.invalidateQueries({ queryKey: ['employes-lookup'] });
+      qc.invalidateQueries({ queryKey: ['org-employes'] });
+      qc.invalidateQueries({ queryKey: ['utilisateurs-employes'] });
       markLocalEntityMutation('employe', id);
       notify({
         nature: 'employe',
@@ -1169,6 +1180,11 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
     setBulkMode(false);
     setSelectedEmpIds([]);
     qc.invalidateQueries({ queryKey: ['employes'] });
+    qc.invalidateQueries({ queryKey: ['rapports-emp-lookup'] });
+    qc.invalidateQueries({ queryKey: ['mobile-enroll-emps'] });
+    qc.invalidateQueries({ queryKey: ['rfid-badges-employes'] });
+    qc.invalidateQueries({ queryKey: ['employes-lookup'] });
+    qc.invalidateQueries({ queryKey: ['org-employes'] });
     const msg =
       errCount > 0
         ? `${okCount} employé(s) mis à jour, ${errCount} erreur(s)`
@@ -1324,6 +1340,11 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
     setImportStatusMsg('');
     qc.invalidateQueries({ queryKey: ['employes'] });
     qc.invalidateQueries({ queryKey: ['rapports-emp-lookup'] });
+    qc.invalidateQueries({ queryKey: ['mobile-enroll-emps'] });
+    qc.invalidateQueries({ queryKey: ['rfid-badges-employes'] });
+    qc.invalidateQueries({ queryKey: ['employes-lookup'] });
+    qc.invalidateQueries({ queryKey: ['org-employes'] });
+    qc.invalidateQueries({ queryKey: ['utilisateurs-employes'] });
     if (importedCredentials.length) {
       const nextCreds = await saveEmployeeCredentialsBatch(importedCredentials);
       setSavedCredsMap(nextCreds || {});

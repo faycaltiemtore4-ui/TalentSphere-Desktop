@@ -142,6 +142,11 @@ export default function SitesDeptsScreen() {
       qc.invalidateQueries({ queryKey: ['horaire-form-sites'] });
       qc.invalidateQueries({ queryKey: ['scope-sites'] });
       qc.invalidateQueries({ queryKey: ['eq-sites'] });
+      qc.invalidateQueries({ queryKey: ['qr-sites'] });
+      qc.invalidateQueries({ queryKey: ['pv-sites'] });
+      qc.invalidateQueries({ queryKey: ['user-scope-sites'] });
+      qc.invalidateQueries({ queryKey: ['bulk-sites'] });
+      qc.invalidateQueries({ queryKey: ['import-sites'] });
       setSiteModalOpen(false);
       setEditingSite(null);
       if (selectedSite && vars.id === selectedSite.id) setSelectedSite(saved);
@@ -172,6 +177,11 @@ export default function SitesDeptsScreen() {
       qc.invalidateQueries({ queryKey: ['horaire-form-sites'] });
       qc.invalidateQueries({ queryKey: ['scope-sites'] });
       qc.invalidateQueries({ queryKey: ['eq-sites'] });
+      qc.invalidateQueries({ queryKey: ['qr-sites'] });
+      qc.invalidateQueries({ queryKey: ['pv-sites'] });
+      qc.invalidateQueries({ queryKey: ['user-scope-sites'] });
+      qc.invalidateQueries({ queryKey: ['bulk-sites'] });
+      qc.invalidateQueries({ queryKey: ['import-sites'] });
       if (selectedSite?.id === id) setSelectedSite(null);
       markLocalEntityMutation('site', id);
       notify({
@@ -200,6 +210,7 @@ export default function SitesDeptsScreen() {
       qc.invalidateQueries({ queryKey: ['horaire-form-depts'] });
       qc.invalidateQueries({ queryKey: ['scope-depts'] });
       qc.invalidateQueries({ queryKey: ['eq-depts'] });
+      qc.invalidateQueries({ queryKey: ['eq-all-depts'] });
       qc.invalidateQueries({ queryKey: ['horaire-ent-depts'] });
       setDeptModalOpen(false);
       setEditingDept(null);
@@ -227,6 +238,13 @@ export default function SitesDeptsScreen() {
     mutationFn: (id) => pointeusesApi.deleteDepartement(id),
     onSuccess: (_, id) => {
       qc.invalidateQueries({ queryKey: ['depts-org', selectedSite?.id] });
+      qc.invalidateQueries({ queryKey: ['depts-move'] });
+      qc.invalidateQueries({ queryKey: ['emp-form-depts'] });
+      qc.invalidateQueries({ queryKey: ['horaire-form-depts'] });
+      qc.invalidateQueries({ queryKey: ['scope-depts'] });
+      qc.invalidateQueries({ queryKey: ['eq-depts'] });
+      qc.invalidateQueries({ queryKey: ['eq-all-depts'] });
+      qc.invalidateQueries({ queryKey: ['horaire-ent-depts'] });
       markLocalEntityMutation('departement', id);
       notify({
         nature: 'departement',

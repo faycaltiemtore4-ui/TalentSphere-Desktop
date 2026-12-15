@@ -34,6 +34,7 @@ import {
 } from "../utils/payrollStore";
 import { useAuth } from "../hooks/useAuth";
 import { ROLES } from "../config/roles";
+import { normalizeModuleCode, normalizeModuleList } from "../modules/registry";
 import { notify, markLocalEntityMutation } from "../utils/notifyBus";
 import { colors } from '../theme/colors';
 import { useThemeStyles } from '../theme/useThemeStyles';
@@ -51,7 +52,7 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
 
   const { entrepriseId } = route.params;
   const qc = useQueryClient();
-  const { token, user } = useAuth();
+  const { token, user, refreshProfile } = useAuth();
   const isSuperAdmin = user?.role === ROLES.SUPERADMIN;
   const [entreprise, setEntreprise] = useState(null);
   const [sites, setSites] = useState([]);
@@ -135,11 +136,32 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
       } else {
         await activerModule(entrepriseId, moduleCode, token);
       }
-      setModules(
-        modules.map((m) =>
-          m.code === moduleCode ? { ...m, active: !isActive } : m,
-        ),
+      const nextActive = !isActive;
+      const normCode = normalizeModuleCode(moduleCode) || moduleCode;
+      setModules((prev) =>
+        prev.map((m) => (m.code === moduleCode ? { ...m, active: nextActive } : m))
       );
+      qc.setQueryData(['entreprise-modules', entrepriseId], (old) => {
+        if (!Array.isArray(old)) return old;
+        return old.map((m) =>
+          (normalizeModuleCode(m?.code) || m?.code) === normCode ? { ...m, active: nextActive } : m
+        );
+      });
+      qc.setQueryData(['entreprises'], (old) => {
+        if (!Array.isArray(old)) return old;
+        return old.map((ent) => {
+          if (String(ent.id) !== String(entrepriseId)) return ent;
+          const current = new Set(normalizeModuleList(ent.modules_actifs || ent.modules || []));
+          if (nextActive) current.add(normCode);
+          else current.delete(normCode);
+          return { ...ent, modules_actifs: Array.from(current) };
+        });
+      });
+      qc.invalidateQueries({ queryKey: ['entreprise-modules', entrepriseId] });
+      qc.invalidateQueries({ queryKey: ['entreprises'] });
+      if (user?.entreprise_id && String(user.entreprise_id) === String(entrepriseId) && refreshProfile) {
+        refreshProfile().catch(() => {});
+      }
       notify({
         nature: "module",
         tone: isActive ? "warning" : "success",
@@ -178,6 +200,17 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
         title: "Site créé avec succès",
         message: createdName,
       });
+      qc.invalidateQueries({ queryKey: ['sites-org'] });
+      qc.invalidateQueries({ queryKey: ['sites-move'] });
+      qc.invalidateQueries({ queryKey: ['scope-sites'] });
+      qc.invalidateQueries({ queryKey: ['eq-sites'] });
+      qc.invalidateQueries({ queryKey: ['emp-form-sites'] });
+      qc.invalidateQueries({ queryKey: ['horaire-form-sites'] });
+      qc.invalidateQueries({ queryKey: ['qr-sites'] });
+      qc.invalidateQueries({ queryKey: ['pv-sites'] });
+      qc.invalidateQueries({ queryKey: ['user-scope-sites'] });
+      qc.invalidateQueries({ queryKey: ['bulk-sites'] });
+      qc.invalidateQueries({ queryKey: ['import-sites'] });
       setModalSiteVisible(false);
       setNomSite("");
       setAdresseSite("");
@@ -216,6 +249,7 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
         title: "Entreprise mise à jour",
         message: nomEntreprise.trim(),
       });
+      qc.invalidateQueries({ queryKey: ['entreprises'] });
       setModalEditVisible(false);
       await chargerDonnees();
     } catch (error) {
@@ -244,6 +278,7 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
           onPress: async () => {
             try {
               await archiveEntreprise(entrepriseId, token);
+              qc.invalidateQueries({ queryKey: ['entreprises'] });
               markLocalEntityMutation("entreprise", entrepriseId);
               notify({
                 nature: "entreprise",

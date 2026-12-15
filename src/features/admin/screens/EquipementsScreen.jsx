@@ -18,7 +18,7 @@ import {
 import { useEntreprises } from '../../entreprises/hooks';
 import { useEntrepriseModules, useToggleModule } from '../../modules/hooks';
 import { pointeusesApi } from '../../pointeuses/api';
-import { MODULE_REGISTRY, DEVICE_TYPE_LABELS } from '../../../modules/registry';
+import { MODULE_REGISTRY, DEVICE_TYPE_LABELS, normalizeModuleCode } from '../../../modules/registry';
 import { buildSiteQrPayload } from '../../../utils/deviceGeo';
 import { useScope, useResolvedEntId, sortByLatest, pickLatestId } from '../../../context/ScopeContext';
 import Card from '../../../components/ui/Card';
@@ -100,6 +100,10 @@ export default function EquipementsScreen({ onNavigateSpace }) {
     mutationFn: (payload) => pointeusesApi.create(payload),
     onSuccess: (data) => {
       qc.invalidateQueries({ queryKey: ['pointeuses'] });
+      qc.invalidateQueries({ queryKey: ['rfid-readers'] });
+      qc.invalidateQueries({ queryKey: ['pointeuses-for-enrol'] });
+      qc.invalidateQueries({ queryKey: ['modules-all-pointeuses'] });
+      qc.invalidateQueries({ queryKey: ['org-pointeuses'] });
       setProvisionResult({
         type: selectedModCode,
         serial: data.serial,
@@ -134,6 +138,10 @@ export default function EquipementsScreen({ onNavigateSpace }) {
     mutationFn: ({ id, payload }) => pointeusesApi.update(id, payload),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['pointeuses'] });
+      qc.invalidateQueries({ queryKey: ['rfid-readers'] });
+      qc.invalidateQueries({ queryKey: ['pointeuses-for-enrol'] });
+      qc.invalidateQueries({ queryKey: ['modules-all-pointeuses'] });
+      qc.invalidateQueries({ queryKey: ['org-pointeuses'] });
       setEditDevice(null);
       setFeedback({ type: 'success', message: 'Équipement mis à jour.' });
     },
@@ -175,14 +183,18 @@ export default function EquipementsScreen({ onNavigateSpace }) {
   const devices = devicesQuery.data || [];
   const selectedSiteObj = sites.find((s) => String(s.id) === String(siteId));
 
-  const isModuleEnabled = (code) => {
-    const found = catalogue.find((c) => c.code === code);
-    return Boolean(found?.active);
+  const resolveModuleItem = (code) => {
+    const target = normalizeModuleCode(code) || code;
+    return catalogue.find((c) => (normalizeModuleCode(c.code) || c.code) === target);
   };
 
+  const isModuleEnabled = (code) => Boolean(resolveModuleItem(code)?.active);
+
   const handleActivateAndJump = async (code) => {
+    const item = resolveModuleItem(code);
+    const apiCode = item?.code || code;
     try {
-      await toggleModule.mutateAsync({ code, enable: !isModuleEnabled(code) });
+      await toggleModule.mutateAsync({ code: apiCode, enable: !isModuleEnabled(code) });
       const msg = `Module ${code.toUpperCase()} mis à jour pour cette entreprise.`;
       setFeedback({ type: 'success', message: msg });
       notify({
@@ -214,7 +226,8 @@ export default function EquipementsScreen({ onNavigateSpace }) {
 
     if (!isModuleEnabled(selectedModCode)) {
       try {
-        await toggleModule.mutateAsync({ code: selectedModCode, enable: true });
+        const apiCode = resolveModuleItem(selectedModCode)?.code || selectedModCode;
+        await toggleModule.mutateAsync({ code: apiCode, enable: true });
       } catch {
         // Continue even if user lacks module toggle perm and only has generer_bios
       }
