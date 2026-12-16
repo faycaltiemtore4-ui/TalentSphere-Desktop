@@ -45,7 +45,7 @@ function formatLastSeen(ts) {
 }
 
 export default function EquipementsScreen({ onNavigateSpace }) {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
 
   const qc = useQueryClient();
   const { selectEntreprise } = useScope();
@@ -230,6 +230,7 @@ export default function EquipementsScreen({ onNavigateSpace }) {
           site_id: siteId,
           departement_id: deptId,
           nom: deviceNom.trim() || `QR ${selectedSiteObj.nom}`,
+          device_type: 'qrcode_site',
           type_appareil: 'qrcode_site',
         });
       } else {
@@ -250,6 +251,7 @@ export default function EquipementsScreen({ onNavigateSpace }) {
       nom:
         deviceNom.trim() ||
         (selectedModCode === 'rfid' ? 'Lecteur RFID' : 'Pointeuse Biométrique'),
+      device_type: selectedModCode,
       type_appareil: selectedModCode,
     });
   };
@@ -490,7 +492,7 @@ export default function EquipementsScreen({ onNavigateSpace }) {
             <Text style={s.muted}>Aucun équipement enregistré.</Text>
           ) : (
             devices.map((d) => {
-              const typeKey = d.type_appareil || 'biometrie';
+              const typeKey = d.device_type || d.type_appareil || 'biometrie';
               const siteObj = siteMap[String(d.site_id)];
               const siteNom = d.site_nom || siteObj?.nom;
               const deptNom = d.departement_nom || deptMap[String(d.departement_id)]?.nom;
@@ -775,4 +777,3 @@ const makeSForTheme = () => StyleSheet.create({
   modalCard: { backgroundColor: colors.card, borderRadius: 14, padding: 18, maxHeight: '90%' },
   modalTitle: { fontSize: 17, fontWeight: '700', color: colors.text, marginBottom: 12 },
 });
-let s = makeSForTheme();

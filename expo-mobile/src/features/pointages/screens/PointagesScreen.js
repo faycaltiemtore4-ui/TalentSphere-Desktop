@@ -36,6 +36,7 @@ import { Loading, EmptyState, ErrorState } from '../../../components/feedback/St
 import { colors } from '../../../theme/colors';
 import { spacing, radius } from '../../../theme/spacing';
 import { useThemeStyles } from '../../../theme/useThemeStyles';
+import { useI18n } from '../../../context/I18nContext';
 
 function formatDateTime(raw) {
   if (!raw) return { date: '—', time: '—' };
@@ -56,7 +57,8 @@ function getPointeuseKey(p) {
 }
 
 export default function PointagesScreen({ defaultMethode = '' }) {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
+  const { t } = useI18n();
 
   const qc = useQueryClient();
   const { user } = useAuth();
@@ -71,6 +73,8 @@ export default function PointagesScreen({ defaultMethode = '' }) {
   const [retardOnly, setRetardOnly] = useState(false);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [serverSkip, setServerSkip] = useState(0);
+  const serverLimit = 200;
   const [selected, setSelected] = useState(null);
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [resetConfirmText, setResetConfirmText] = useState('');
@@ -96,7 +100,8 @@ export default function PointagesScreen({ defaultMethode = '' }) {
 
   useEffect(() => {
     setPage(1);
-  }, [entrepriseId, selectedSiteId, selectedDeptId]);
+    setServerSkip(0);
+  }, [entrepriseId, selectedSiteId, selectedDeptId, dateFilter, resultatFilter]);
 
   const employes = useQuery({
     queryKey: ['employes-lookup', entrepriseId],
@@ -111,12 +116,14 @@ export default function PointagesScreen({ defaultMethode = '' }) {
   });
 
   const pointages = useQuery({
-    queryKey: ['pointages', entrepriseId, dateFilter, resultatFilter],
+    queryKey: ['pointages', entrepriseId, dateFilter, resultatFilter, serverSkip],
     queryFn: () =>
       pointagesApi.list({
         entreprise_id: entrepriseId || undefined,
         date: dateFilter.trim() || undefined,
         resultat: resultatFilter === 'rejets' ? undefined : resultatFilter || undefined,
+        limit: serverLimit,
+        skip: serverSkip,
         ...(employeeSelf ? { employe_id: employeeSelfId || '__none__' } : {}),
       }),
   });
@@ -233,7 +240,14 @@ export default function PointagesScreen({ defaultMethode = '' }) {
     rawEnts.map((ent) => [String(ent.id), ent.nom])
   );
 
-  const allItems = (pointages.data?.items || []).filter((pt) =>
+  const rawItems = pointages.data?.items || [];
+  const totalServerPointages = Number(pointages.data?.total || rawItems.length);
+  const hasServerPagination = totalServerPointages > serverLimit || serverSkip > 0;
+  const serverRangeStart = rawItems.length > 0 ? serverSkip + 1 : 0;
+  const serverRangeEnd = serverSkip + rawItems.length;
+  const canPrevServerBatch = serverSkip > 0;
+  const canNextServerBatch = serverSkip + rawItems.length < totalServerPointages;
+  const allItems = rawItems.filter((pt) =>
     !employeeSelf || (employeeSelfId && String(pt.employe_id) === String(employeeSelfId))
   );
 
@@ -379,7 +393,7 @@ export default function PointagesScreen({ defaultMethode = '' }) {
           }
         >
           <Ionicons name="print-outline" size={16} color={colors.primary} />
-          <Text style={s.exportText}>Imprimer</Text>
+          <Text style={s.exportText}>{t('common.print')}</Text>
         </TouchableOpacity>
         {isSuperAdmin && !!entrepriseId && (
           <TouchableOpacity
@@ -394,29 +408,29 @@ export default function PointagesScreen({ defaultMethode = '' }) {
             }}
           >
             <Ionicons name="refresh-outline" size={16} color={colors.danger} />
-            <Text style={[s.exportText, { color: colors.dangerText }]}>Réinitialiser (Tests)</Text>
+            <Text style={[s.exportText, { color: colors.dangerText }]}>{t('pointages.resetTestBtn')}</Text>
           </TouchableOpacity>
         )}
       </View>
 
       <TextInput
         style={s.input}
-        placeholder="Rechercher un employé, une pointeuse..."
+        placeholder={t('pointages.searchPlaceholder')}
         placeholderTextColor={colors.textMuted}
         value={search}
-        onChangeText={(t) => {
-          setSearch(t);
+        onChangeText={(txt) => {
+          setSearch(txt);
           setPage(1);
         }}
       />
 
       <TextInput
         style={s.input}
-        placeholder="Filtrer par date (AAAA-MM-JJ)"
+        placeholder="YYYY-MM-DD"
         placeholderTextColor={colors.textMuted}
         value={dateFilter}
-        onChangeText={(t) => {
-          setDateFilter(t);
+        onChangeText={(txt) => {
+          setDateFilter(txt);
           setPage(1);
         }}
       />
@@ -431,10 +445,10 @@ export default function PointagesScreen({ defaultMethode = '' }) {
       {!defaultMethode && (
         <View style={s.resRow}>
           {[
-            ['', 'Toutes'],
-            ['biometrie', 'Biométrie'],
-            ['qrcode', 'QR Code'],
-            ['rfid', 'RFID'],
+            ['', t('pointages.allMethods')],
+            ['biometrie', t('pointages.biometrie')],
+            ['qrcode', t('pointages.qrcode')],
+            ['rfid', t('pointages.rfid')],
           ].map(([k, lbl]) => (
             <TouchableOpacity
               key={k || 'all-m'}
@@ -452,11 +466,11 @@ export default function PointagesScreen({ defaultMethode = '' }) {
 
       <View style={s.resRow}>
         {[
-          ['', 'Tous'],
-          ['accepte', 'Acceptés'],
-          ['rejets', 'Rejets & Inconnus'],
-          ['refuse', 'Refusés'],
-          ['inconnu', 'Inconnus'],
+          ['', t('pointages.all')],
+          ['accepte', t('pointages.accepted')],
+          ['rejets', t('pointages.rejectionsAndUnknown')],
+          ['refuse', t('pointages.refused')],
+          ['inconnu', t('pointages.unknown')],
         ].map(([k, lbl]) => (
           <TouchableOpacity
             key={k || 'all'}
@@ -486,11 +500,56 @@ export default function PointagesScreen({ defaultMethode = '' }) {
           }}
         >
           <Text style={[s.chipText, retardOnly && { color: '#fff' }]}>
-            Retards uniquement ({retardsCount})
+            {t('pointages.lateOnly')} ({retardsCount})
           </Text>
         </TouchableOpacity>
-        <Text style={s.muted}>{filtered.length} pointage(s)</Text>
+        <Text style={s.muted}>{filtered.length}</Text>
       </View>
+
+      {hasServerPagination && (
+        <View
+          style={{
+            backgroundColor: colors.accentSurface,
+            borderColor: colors.border,
+            borderWidth: 1,
+            borderRadius: radius.sm,
+            paddingHorizontal: 10,
+            paddingVertical: 7,
+            marginBottom: 8,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+          }}
+        >
+          <Text style={{ fontSize: 12, color: colors.text, fontWeight: '600' }}>
+            {serverRangeStart}–{serverRangeEnd} / {totalServerPointages}
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <TouchableOpacity
+              disabled={!canPrevServerBatch || pointages.isFetching}
+              onPress={() => {
+                setServerSkip((prev) => Math.max(0, prev - serverLimit));
+                setPage(1);
+              }}
+              style={[s.pageBtn, (!canPrevServerBatch || pointages.isFetching) && { opacity: 0.4 }]}
+            >
+              <Text style={s.chipText}>{t('pointages.batchPrev')}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              disabled={!canNextServerBatch || pointages.isFetching}
+              onPress={() => {
+                setServerSkip((prev) => prev + serverLimit);
+                setPage(1);
+              }}
+              style={[s.pageBtn, (!canNextServerBatch || pointages.isFetching) && { opacity: 0.4 }]}
+            >
+              <Text style={s.chipText}>{t('pointages.batchNext')}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
 
       <FlatList
         data={visible}
@@ -500,7 +559,7 @@ export default function PointagesScreen({ defaultMethode = '' }) {
         refreshControl={
           <RefreshControl refreshing={pointages.isRefetching} onRefresh={pointages.refetch} />
         }
-        ListEmptyComponent={<EmptyState message="Aucun pointage trouvé" />}
+        ListEmptyComponent={<EmptyState message={t('pointages.noScans')} />}
         renderItem={({ item: pt, index }) => {
           const { date, time } = formatDateTime(pt.date || pt.date_heure || pt.horodatage || pt.cree_le);
           const empName = getEmpName(pt, index + 1);
@@ -870,4 +929,3 @@ const makeSForTheme = () => StyleSheet.create({
   },
   safeNoticeText: { fontSize: 12, color: colors.successText, lineHeight: 17, fontWeight: '600' },
 });
-let s = makeSForTheme();

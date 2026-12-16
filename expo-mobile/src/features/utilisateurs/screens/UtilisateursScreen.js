@@ -186,7 +186,7 @@ function formatRoleBreakdown(items = []) {
 }
 
 export default function UtilisateursScreen() {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
 
   const qc = useQueryClient();
   const ctx = useAuth();
@@ -215,6 +215,7 @@ export default function UtilisateursScreen() {
   const [scopeUser, setScopeUser] = useState(null);
   const [selectedScopeIds, setSelectedScopeIds] = useState([]);
   const [scopeLoading, setScopeLoading] = useState(false);
+  const [scopeLoadError, setScopeLoadError] = useState(false);
 
   const [email, setEmail] = useState('');
   const [motDePasse, setMotDePasse] = useState('');
@@ -325,9 +326,12 @@ export default function UtilisateursScreen() {
         const prev = originalMap[code];
         return !prev || Number(prev.niveau) !== Number(entry.niveau);
       });
-      for (const [permission, entry] of updates) {
-        await utilisateursApi.setPermission(id, permission, Number(entry.niveau));
-      }
+      if (updates.length === 0) return 0;
+      const batch = updates.map(([permission, entry]) => ({
+        permission,
+        actif: Number(entry.niveau),
+      }));
+      await utilisateursApi.setPermissionsBatch(id, batch);
       return updates.length;
     },
     onSuccess: (count) => {
@@ -447,6 +451,7 @@ export default function UtilisateursScreen() {
 
   const openScope = async (u) => {
     setScopeUser(u);
+    setScopeLoadError(false);
     const inlineIds =
       u.role === ROLES.TECHNICIEN
         ? extractIdsFromList(u.entreprise_ids || u.entreprises)
@@ -463,7 +468,7 @@ export default function UtilisateursScreen() {
         setSelectedScopeIds(fetchedIds);
       }
     } catch {
-      // keep inlineIds
+      setScopeLoadError(true);
     } finally {
       setScopeLoading(false);
     }
@@ -1004,10 +1009,22 @@ export default function UtilisateursScreen() {
                           },
                         ]}
                         onPress={() =>
-                          toggleStatutMutation.mutate({
-                            id: u.id,
-                            statut: isDesactive ? 'actif' : 'desactive',
-                          })
+                          Alert.alert(
+                            isDesactive ? 'Réactiver le compte ?' : 'Désactiver le compte ?',
+                            `${u.email}`,
+                            [
+                              { text: 'Annuler', style: 'cancel' },
+                              {
+                                text: isDesactive ? 'Activer' : 'Désactiver',
+                                style: isDesactive ? 'default' : 'destructive',
+                                onPress: () =>
+                                  toggleStatutMutation.mutate({
+                                    id: u.id,
+                                    statut: isDesactive ? 'actif' : 'desactive',
+                                  }),
+                              },
+                            ]
+                          )
                         }
                       >
                         <Ionicons
@@ -1062,7 +1079,9 @@ export default function UtilisateursScreen() {
 
               <Text style={s.label}>Rôle</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.horizList}>
-                {Object.entries(ROLE_LABELS).map(([k, lbl]) => (
+                {Object.entries(ROLE_LABELS)
+                  .filter(([k]) => isSuperadmin || ![ROLES.SUPERADMIN, ROLES.TECHNICIEN].includes(k))
+                  .map(([k, lbl]) => (
                   <TouchableOpacity
                     key={k}
                     style={[s.chip, role === k && s.chipActive]}
@@ -1184,7 +1203,9 @@ export default function UtilisateursScreen() {
 
                   <Text style={s.label}>Rôle</Text>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.horizList}>
-                    {Object.entries(ROLE_LABELS).map(([k, lbl]) => (
+                    {Object.entries(ROLE_LABELS)
+                      .filter(([k]) => isSuperadmin || ![ROLES.SUPERADMIN, ROLES.TECHNICIEN].includes(k))
+                      .map(([k, lbl]) => (
                       <TouchableOpacity
                         key={k}
                         style={[s.chip, editRole === k && s.chipActive]}
@@ -1428,10 +1449,27 @@ export default function UtilisateursScreen() {
                   })
                 )}
 
+                {scopeLoadError && (
+                  <View
+                    style={{
+                      backgroundColor: colors.dangerSoft,
+                      borderColor: colors.dangerBorder,
+                      borderWidth: 1,
+                      borderRadius: radius.sm,
+                      padding: 10,
+                      marginBottom: 10,
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, color: colors.dangerText, fontWeight: '600' }}>
+                      Impossible de charger la portée actuelle depuis le serveur. Réessayez avant d&apos;enregistrer.
+                    </Text>
+                  </View>
+                )}
+
                 <Button
                   title="Enregistrer la portée"
                   loading={saveScopeMutation.isPending}
-                  disabled={scopeLoading}
+                  disabled={scopeLoading || (scopeLoadError && selectedScopeIds.length === 0)}
                   style={{ marginTop: 14 }}
                   onPress={() =>
                     saveScopeMutation.mutate({
@@ -1667,4 +1705,3 @@ const makeSForTheme = () => StyleSheet.create({
   },
   rolePillText: { fontSize: 11, fontWeight: '700' },
 });
-let s = makeSForTheme();

@@ -6,7 +6,37 @@ export const employesApi = {
       Object.entries(params).filter(([, v]) => v !== '' && v !== null && v !== undefined)
     );
     const { data } = await client.get('/api/employes', { params: cleanParams });
-    return Array.isArray(data) ? data : data?.employes || [];
+    if (Array.isArray(data)) return data;
+    const firstItems = data?.items || data?.employes || [];
+    const total = Number(data?.total ?? firstItems.length);
+    const pageLimit = Number(data?.limit ?? cleanParams.limit ?? firstItems.length);
+    if (cleanParams.skip !== undefined || !pageLimit || firstItems.length >= total) {
+      return firstItems;
+    }
+    const all = [...firstItems];
+    const seen = new Set(all.map((e) => String(e?.id ?? '')));
+    let skip = firstItems.length;
+    for (let guard = 0; guard < 20 && all.length < total; guard += 1) {
+      const res = await client.get('/api/employes', {
+        params: { ...cleanParams, limit: pageLimit, skip },
+      });
+      const chunk = Array.isArray(res.data)
+        ? res.data
+        : res.data?.items || res.data?.employes || [];
+      if (!chunk.length) break;
+      let added = 0;
+      for (const item of chunk) {
+        const key = String(item?.id ?? all.length);
+        if (!seen.has(key)) {
+          seen.add(key);
+          all.push(item);
+          added += 1;
+        }
+      }
+      if (added === 0 || chunk.length < pageLimit) break;
+      skip += chunk.length;
+    }
+    return all;
   },
   get: async (id) => {
     const { data } = await client.get(`/api/employes/${id}`);
@@ -57,10 +87,21 @@ export const employesApi = {
     const { data } = await client.post(`/api/employes/${id}/enroll-mobile`, payload);
     return data;
   },
+  getQrToken: async (id, ttl = 86400) => {
+    const { data } = await client.get(`/api/employes/${id}/qr-token`, { params: { ttl } });
+    return data;
+  },
   findByDevice: async (deviceId) => {
     if (!deviceId) return null;
-    const { data } = await client.get(`/api/employes/device/${encodeURIComponent(deviceId)}`);
-    return data?.employe || data || null;
+    try {
+      const { data } = await client.get(`/api/employes/device/${encodeURIComponent(deviceId)}`);
+      return data?.employe || data || null;
+    } catch (e) {
+      if (e?.status === 404 || e?.status === 405 || e?.status === 501) {
+        return null;
+      }
+      throw e;
+    }
   },
   revokeMobileDevice: async (id, emp = null) => {
     try {
@@ -119,6 +160,48 @@ export const employesApi = {
   },
   generateJoursFeries: async (payload) => {
     const { data } = await client.post('/api/jours-feries/generer', payload);
+    return data;
+  },
+  listPaginated: async (params = {}) => {
+    const cleanParams = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== '' && v !== null && v !== undefined)
+    );
+    const { data } = await client.get('/api/employes', { params: cleanParams });
+    if (Array.isArray(data)) {
+      return { items: data, total: data.length, limit: Number(cleanParams.limit || data.length || 50), skip: Number(cleanParams.skip || 0) };
+    }
+    const items = data?.items || data?.employes || [];
+    return {
+      items,
+      total: Number(data?.total ?? items.length),
+      limit: Number(data?.limit ?? cleanParams.limit ?? 50),
+      skip: Number(data?.skip ?? cleanParams.skip ?? 0),
+    };
+  },
+  listTasks: async (params = {}) => {
+    const cleanParams = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== '' && v !== null && v !== undefined)
+    );
+    const { data } = await client.get('/api/taches', { params: cleanParams });
+    return Array.isArray(data) ? data : data?.items || data?.taches || [];
+  },
+  listEmployeeTasks: async (employeId, params = {}) => {
+    const cleanParams = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== '' && v !== null && v !== undefined)
+    );
+    const { data } = await client.get(`/api/employes/${employeId}/taches`, { params: cleanParams });
+    return Array.isArray(data) ? data : data?.items || data?.taches || [];
+  },
+  createTask: async (employeId, payload) => {
+    const { data } = await client.post(`/api/employes/${employeId}/taches`, payload);
+    return data?.tache || data;
+  },
+  updateTask: async (employeId, taskId, payload) => {
+    const { data } = await client.put(`/api/employes/${employeId}/taches/${taskId}`, payload);
+    return data?.tache || data;
+  },
+  deleteTask: async (employeId, taskId) => {
+    const { data } = await client.delete(`/api/employes/${employeId}/taches/${taskId}`);
     return data;
   },
   deleteJourFerie: async (id) => {

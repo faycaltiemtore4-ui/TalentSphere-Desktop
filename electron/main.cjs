@@ -9,6 +9,53 @@ if (process.platform === 'win32') {
 }
 
 const STATE_FILE = path.join(app.getPath('userData'), 'window-state.json');
+const LOG_DIR = path.join(app.getPath('userData'), 'logs');
+const LOG_FILE = path.join(LOG_DIR, 'main.log');
+const MAX_LOG_BYTES = 512 * 1024;
+const ALLOWED_EXTERNAL_HOSTS = new Set([
+  'github.com',
+  'www.github.com',
+  'pointeuse-backend-tlh8.onrender.com',
+]);
+
+function writeMainLog(level, message, meta = '') {
+  try {
+    if (!fs.existsSync(LOG_DIR)) {
+      fs.mkdirSync(LOG_DIR, { recursive: true });
+    }
+    if (fs.existsSync(LOG_FILE) && fs.statSync(LOG_FILE).size > MAX_LOG_BYTES) {
+      const prev = `${LOG_FILE}.1`;
+      if (fs.existsSync(prev)) fs.unlinkSync(prev);
+      fs.renameSync(LOG_FILE, prev);
+    }
+    const line = `[${new Date().toISOString()}] [${level}] ${message}${meta ? ` | ${meta}` : ''}\n`;
+    fs.appendFileSync(LOG_FILE, line, 'utf8');
+  } catch {
+    // Ignore local log write errors
+  }
+}
+
+function isAllowedExternalUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (ALLOWED_EXTERNAL_HOSTS.has(host)) return true;
+    if (host.endsWith('.github.com') || host.endsWith('.githubusercontent.com')) return true;
+    if (process.env.ELECTRON_START_URL) {
+      try {
+        const devHost = new URL(process.env.ELECTRON_START_URL).hostname.toLowerCase();
+        if (host === devHost) return true;
+      } catch {
+        // ignore invalid start url
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 let autoUpdaterInstance = null;
 let manualUpdateCheck = false;
 let isCheckingUpdate = false;
@@ -53,6 +100,7 @@ function getAutoUpdater() {
 
     autoUpdater.on('error', (err) => {
       isCheckingUpdate = false;
+      writeMainLog('ERROR', 'autoUpdater error', err?.message || '');
       if (manualUpdateCheck) {
         manualUpdateCheck = false;
         dialog.showMessageBox(mainWindow || undefined, {
@@ -123,6 +171,7 @@ function getWindowsNativePosition() {
       { timeout: 11000 },
       (err, stdout) => {
         if (err) {
+          writeMainLog('WARN', 'Windows native geolocation failed', err?.message || '');
           resolve({
             ok: false,
             error: 'Localisation Windows indisponible. Saisissez les coordonnées GPS manuellement.',
@@ -314,10 +363,20 @@ function createWindow() {
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) {
+    if (isAllowedExternalUrl(url)) {
       shell.openExternal(url);
+    } else {
+      writeMainLog('WARN', 'Blocked untrusted external URL', String(url || ''));
     }
     return { action: 'deny' };
+  });
+
+  mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
+    const startUrl = process.env.ELECTRON_START_URL;
+    if (targetUrl.startsWith('file://')) return;
+    if (startUrl && targetUrl.startsWith(startUrl)) return;
+    event.preventDefault();
+    writeMainLog('WARN', 'Blocked renderer navigation', String(targetUrl || ''));
   });
 
   const startUrl = process.env.ELECTRON_START_URL;

@@ -5,7 +5,7 @@ import { spacing, radius } from '../../theme/spacing';
 import { useThemeStyles } from '../../theme/useThemeStyles';
 
 export default function Card({ children, style }) {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
 
   return <View style={[s.card, style]}>{children}</View>;
 }
@@ -17,4 +17,3 @@ const makeSForTheme = () => StyleSheet.create({
     shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 6, shadowOffset: { width: 0, height: 2 },
   },
 });
-let s = makeSForTheme();

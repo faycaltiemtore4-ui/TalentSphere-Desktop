@@ -32,7 +32,7 @@ const MODULE_LABELS = {
 };
 
 export default function EntreprisesScreen({ navigation }) {
-  styles = useThemeStyles(makeStylesForTheme);
+  const styles = useThemeStyles(makeStylesForTheme);
 
   const authCtx = useAuth();
   const canCreateEntreprise = isAllowed(ACCESS.creerEntreprise, authCtx);
@@ -313,4 +313,3 @@ const makeStylesForTheme = () => StyleSheet.create({
   closeBtn: { padding: 14, alignItems: 'center' },
   closeBtnText: { color: colors.danger, fontSize: 15, fontWeight: '700' },
 });
-let styles = makeStylesForTheme();

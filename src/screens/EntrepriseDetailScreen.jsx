@@ -13,6 +13,7 @@ import {
 import { pointagesApi } from '../features/pointages/api';
 import { pointeusesApi } from '../features/pointeuses/api';
 import { employesApi } from '../features/employes/api';
+import { entreprisesApi } from '../features/entreprises/api';
 import {
   clearLocalTasksForEmployees,
   getEnterpriseRhSettings,
@@ -74,11 +75,12 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
     setLoading(true);
     setLoadError('');
     try {
-      const [ent, sitesData, modulesData, pointeusesData] = await Promise.all([
+      const [ent, sitesData, modulesData, pointeusesData, paieCfg] = await Promise.all([
         getEntreprise(entrepriseId, token),
         getSites(entrepriseId, token),
         getModulesEntreprise(entrepriseId, token),
         pointeusesApi.list({ entreprise_id: entrepriseId }).catch(() => []),
+        entreprisesApi.getPaieSettings(entrepriseId).catch(() => null),
       ]);
       const allPts = Array.isArray(pointeusesData) ? pointeusesData : [];
       const filteredPts = allPts.filter(
@@ -101,7 +103,11 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
       setContactEntreprise(ent.contact || '');
       setMaxFingers(String(ent.max_fingers_per_employe ?? 5));
       setAntiPassbackSec(String(ent.anti_passback_sec ?? ent.cooldown_pointage_sec ?? 60));
-      const rhCfg = getEnterpriseRhSettings(entrepriseId, ent);
+      const rhCfg = getEnterpriseRhSettings(entrepriseId, {
+        ...ent,
+        ...(paieCfg?.devise ? { devise: paieCfg.devise } : {}),
+        ...(paieCfg?.settings_json || {}),
+      });
       setRhDevise(rhCfg.devise);
       setRhJourDebutPaie(String(rhCfg.jour_debut_paie));
       setRhSeuilHeuresSup(String(rhCfg.seuil_heures_sup));
@@ -349,11 +355,22 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
     saveEnterpriseRhSettings(entrepriseId, payload);
     setSaving(true);
     try {
-      await updateEntreprise(entrepriseId, payload, token);
+      await Promise.all([
+        entreprisesApi.updatePaieSettings(entrepriseId, {
+          devise: payload.devise,
+          settings_json: {
+            jour_debut_paie: payload.jour_debut_paie,
+            seuil_heures_sup: payload.seuil_heures_sup,
+            taux_heures_sup: payload.taux_heures_sup,
+          },
+        }),
+        updateEntreprise(entrepriseId, payload, token).catch(() => null),
+      ]);
       qc.invalidateQueries({ queryKey: ['entreprises'] });
+      qc.invalidateQueries({ queryKey: ['ent-paie-settings', entrepriseId] });
       await chargerDonnees();
     } catch {
-      // Conservation locale même si le backend n'a pas encore ces colonnes
+      // Conservation locale en cache
     } finally {
       setSaving(false);
     }

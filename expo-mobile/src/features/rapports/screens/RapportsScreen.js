@@ -17,12 +17,19 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
 import { pointagesApi } from '../../pointages/api';
 import { employesApi } from '../../employes/api';
+import { entreprisesApi } from '../../entreprises/api';
 import { useEntreprises } from '../../entreprises/hooks';
 import { usePermission } from '../../../hooks/usePermission';
 import { useAuth } from '../../../hooks/useAuth';
 import { useScope as useAuthScope } from '../../../hooks/useScope';
 import { PERMISSIONS, NIVEAU } from '../../../config/permissions';
-import { exportToCSV, exportToPDF, exportToXLSX, printTableDocument } from '../../../utils/exportReports';
+import {
+  exportToCSV,
+  exportToPDF,
+  exportToXLSX,
+  printTableDocument,
+  downloadServerPdfEndpoint,
+} from '../../../utils/exportReports';
 import { useScope, useResolvedEntId } from '../../../context/ScopeContext';
 import ModuleScopeBar from '../../../components/ModuleScopeBar';
 import Card from '../../../components/ui/Card';
@@ -32,6 +39,7 @@ import { Loading, EmptyState, ErrorState } from '../../../components/feedback/St
 import { notify } from '../../../utils/notifyBus';
 import { colors } from '../../../theme/colors';
 import { spacing, radius } from '../../../theme/spacing';
+import { useI18n } from '../../../context/I18nContext';
 import {
   HOLIDAY_MULTIPLIERS,
   TOLERANCE_RULES,
@@ -48,7 +56,6 @@ import {
 } from '../../../utils/payrollCalc';
 import {
   getLocalPayrollMap,
-  getLocalTasks,
   getPayrollSettings,
   savePayrollSettings,
   getEnterpriseRhSettings,
@@ -295,7 +302,8 @@ function getToneForStatut(statut) {
 }
 
 export default function RapportsScreen() {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
+  const { t } = useI18n();
 
   const qc = useQueryClient();
   const { user } = useAuth();
@@ -311,6 +319,10 @@ export default function RapportsScreen() {
   const [startDate, setStartDate] = useState(() => getMonthRange().start);
   const [endDate, setEndDate] = useState(() => getMonthRange().end);
 
+  const isValidIsoDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '').trim());
+  const dailyDateValid = isValidIsoDate(date);
+  const periodDatesValid = isValidIsoDate(startDate) && isValidIsoDate(endDate) && startDate <= endDate;
+
   const [empSearch, setEmpSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [sortBy, setSortBy] = useState('name');
@@ -318,7 +330,6 @@ export default function RapportsScreen() {
 
   const [payrollSettings, setPayrollSettings] = useState({ toleranceRule: 'full', holidayMultiplier: 2 });
   const [localPayrollMap, setLocalPayrollMap] = useState({});
-  const [tasksList, setTasksList] = useState([]);
   const [justificationsMap, setJustificationsMap] = useState({});
   const [rhSettingsByEnt, setRhSettingsByEnt] = useState({});
 
@@ -332,23 +343,42 @@ export default function RapportsScreen() {
   const entList = useMemo(() => entreprises.data || [], [entreprises.data]);
   const entrepriseId = useResolvedEntId(entList, { allowAll: true });
 
+  const paieSettingsQuery = useQuery({
+    queryKey: ['ent-paie-settings', entrepriseId],
+    enabled: !employeeSelf && Boolean(entrepriseId),
+    queryFn: () => entreprisesApi.getPaieSettings(entrepriseId),
+    retry: false,
+  });
+
+  useEffect(() => {
+    if (!paieSettingsQuery.data || employeeSelf) return;
+    const d = paieSettingsQuery.data;
+    setPayrollSettings((prev) => {
+      const merged = {
+        ...prev,
+        toleranceRule: d.tolerance_rule || prev.toleranceRule || 'full',
+        holidayMultiplier: Number(d.holiday_multiplier ?? prev.holidayMultiplier ?? 2),
+        ...(d.devise ? { devise: d.devise } : {}),
+      };
+      savePayrollSettings(merged);
+      return merged;
+    });
+  }, [paieSettingsQuery.data, employeeSelf]);
+
   const loadLocalStores = useCallback(async () => {
     if (employeeSelf) {
       setPayrollSettings({ toleranceRule: 'full', holidayMultiplier: 2 });
       setLocalPayrollMap({});
-      setTasksList([]);
       setJustificationsMap({});
       return;
     }
-    const [settings, map, tasks, justMap] = await Promise.all([
+    const [settings, map, justMap] = await Promise.all([
       getPayrollSettings(),
       getLocalPayrollMap(),
-      getLocalTasks(),
       getLocalJustificationsMap(),
     ]);
     setPayrollSettings(settings || { toleranceRule: 'full', holidayMultiplier: 2 });
     setLocalPayrollMap(map || {});
-    setTasksList(tasks || []);
     setJustificationsMap(justMap || {});
   }, [employeeSelf]);
 
@@ -364,14 +394,30 @@ export default function RapportsScreen() {
         return;
       }
       const entries = await Promise.all(
-        entList.map(async (ent) => [String(ent.id), await getEnterpriseRhSettings(ent.id, ent)])
+        entList.map(async (ent) => {
+          const base = await getEnterpriseRhSettings(ent.id, ent);
+          if (entrepriseId && String(ent.id) === String(entrepriseId) && paieSettingsQuery.data) {
+            const srv = paieSettingsQuery.data;
+            return [
+              String(ent.id),
+              {
+                ...base,
+                ...(srv.devise ? { devise: srv.devise } : {}),
+                ...(srv.jour_debut_paie != null ? { jour_debut_paie: Number(srv.jour_debut_paie) } : {}),
+                ...(srv.seuil_heures_sup != null ? { seuil_heures_sup: Number(srv.seuil_heures_sup) } : {}),
+                ...(srv.taux_heures_sup != null ? { taux_heures_sup: Number(srv.taux_heures_sup) } : {}),
+              },
+            ];
+          }
+          return [String(ent.id), base];
+        })
       );
       if (active) setRhSettingsByEnt(Object.fromEntries(entries));
     })();
     return () => {
       active = false;
     };
-  }, [entList]);
+  }, [entList, entrepriseId, paieSettingsQuery.data]);
 
   const activeRhSettings = useMemo(() => {
     if (entrepriseId && rhSettingsByEnt[String(entrepriseId)]) {
@@ -387,6 +433,22 @@ export default function RapportsScreen() {
     const next = { ...payrollSettings, ...patch };
     setPayrollSettings(next);
     await savePayrollSettings(next);
+    if (entrepriseId && canManagePresences) {
+      try {
+        await entreprisesApi.updatePaieSettings(entrepriseId, {
+          tolerance_rule: next.toleranceRule,
+          holiday_multiplier: Number(next.holidayMultiplier),
+        });
+        qc.invalidateQueries({ queryKey: ['ent-paie-settings', entrepriseId] });
+      } catch (e) {
+        notify({
+          nature: 'presence',
+          tone: 'warning',
+          title: 'Règles paie (serveur)',
+          message: e?.message || 'Synchronisation serveur différée',
+        });
+      }
+    }
   };
 
   const empLookupQuery = useQuery({
@@ -403,26 +465,14 @@ export default function RapportsScreen() {
 
   const horairesQuery = useQuery({
     queryKey: ['rapports-horaires', entrepriseId],
-    queryFn: async () => {
-      try {
-        return await employesApi.horaires({ entreprise_id: entrepriseId || undefined });
-      } catch {
-        return [];
-      }
-    },
+    queryFn: () => employesApi.horaires({ entreprise_id: entrepriseId || undefined }),
     retry: false,
     enabled: !employeeSelf,
   });
 
   const feriesQuery = useQuery({
     queryKey: ['rapports-feries', entrepriseId],
-    queryFn: async () => {
-      try {
-        return await employesApi.joursFeries({ entreprise_id: entrepriseId || undefined });
-      } catch {
-        return [];
-      }
-    },
+    queryFn: () => employesApi.joursFeries({ entreprise_id: entrepriseId || undefined }),
     retry: false,
     enabled: !employeeSelf,
   });
@@ -449,7 +499,7 @@ export default function RapportsScreen() {
 
   const report = useQuery({
     queryKey: ['rapports-presences', date, entrepriseId, employeeSelfId],
-    enabled: viewMode === 'daily',
+    enabled: viewMode === 'daily' && dailyDateValid,
     queryFn: async () => {
       try {
         const direct = await pointagesApi.presences({
@@ -503,7 +553,7 @@ export default function RapportsScreen() {
 
   const periodLogsQuery = useQuery({
     queryKey: ['rapports-period-logs', periodFrom, periodTo, entrepriseId, employeeSelfId],
-    enabled: !employeeSelf && viewMode === 'period' && periodDates.length > 0,
+    enabled: !employeeSelf && viewMode === 'period' && periodDatesValid && periodDates.length > 0,
     queryFn: async () =>
       pointagesApi.listAll({
         du: `${shiftIsoDate(periodFrom, -1)}T00:00:00.000Z`,
@@ -516,7 +566,7 @@ export default function RapportsScreen() {
 
   const periodPresencesQuery = useQuery({
     queryKey: ['rapports-period-presences', periodFrom, periodTo, entrepriseId],
-    enabled: !employeeSelf && viewMode === 'period' && periodDates.length > 0,
+    enabled: !employeeSelf && viewMode === 'period' && periodDatesValid && periodDates.length > 0,
     queryFn: async () => {
       try {
         const res = await pointagesApi.presences({
@@ -532,6 +582,46 @@ export default function RapportsScreen() {
         return [];
       }
     },
+    retry: false,
+  });
+
+  const periodCalendarDays = useMemo(() => {
+    if (!periodDatesValid) return 0;
+    const sDate = new Date(`${startDate}T12:00:00`);
+    const eDate = new Date(`${endDate}T12:00:00`);
+    if (Number.isNaN(sDate.getTime()) || Number.isNaN(eDate.getTime())) return 0;
+    return Math.abs(Math.round((eDate - sDate) / 86400000)) + 1;
+  }, [periodDatesValid, startDate, endDate]);
+
+  const tasksQuery = useQuery({
+    queryKey: ['rapports-tasks', entrepriseId, viewMode, date, periodFrom, periodTo],
+    enabled: !employeeSelf,
+    queryFn: () =>
+      employesApi.listTasks({
+        entreprise_id: entrepriseId || undefined,
+        ...(viewMode === 'daily'
+          ? { du: date, au: date }
+          : { du: periodFrom, au: periodTo }),
+      }),
+    retry: false,
+  });
+
+  const tasksList = useMemo(
+    () => (employeeSelf ? [] : Array.isArray(tasksQuery.data) ? tasksQuery.data : []),
+    [employeeSelf, tasksQuery.data]
+  );
+
+  const serverPaieQuery = useQuery({
+    queryKey: ['rapports-paie-server', periodFrom, periodTo, entrepriseId, selectedSiteId, selectedDeptId],
+    enabled: !employeeSelf && viewMode === 'period' && periodDatesValid && periodDates.length > 0 && periodCalendarDays <= 93,
+    queryFn: () =>
+      pointagesApi.rapportsPaie({
+        du: periodFrom,
+        au: periodTo,
+        entreprise_id: entrepriseId || undefined,
+        site_id: selectedSiteId || undefined,
+        departement_id: selectedDeptId || undefined,
+      }),
     retry: false,
   });
 
@@ -736,7 +826,7 @@ export default function RapportsScreen() {
       if (selectedDeptId && String(emp.departement_id || '') !== String(selectedDeptId)) return false;
       return true;
     });
-    return buildPeriodPayrollSummary({
+    const localRows = buildPeriodPayrollSummary({
       dates: periodDates,
       employes: activeEmps,
       logs: periodLogsQuery.data || [],
@@ -751,6 +841,33 @@ export default function RapportsScreen() {
       toleranceRule: payrollSettings.toleranceRule,
       holidayMultiplier: payrollSettings.holidayMultiplier,
     });
+    const serverItems = Array.isArray(serverPaieQuery.data)
+      ? serverPaieQuery.data
+      : serverPaieQuery.data?.items || serverPaieQuery.data?.employes || serverPaieQuery.data?.rows || [];
+    if (!Array.isArray(serverItems) || serverItems.length === 0) return localRows;
+    const srvById = new Map(
+      serverItems
+        .filter((sRow) => sRow?.employe_id != null || sRow?.id != null)
+        .map((sRow) => [String(sRow.employe_id ?? sRow.id), sRow])
+    );
+    return localRows.map((row) => {
+      const srv = srvById.get(String(row.employe_id));
+      if (!srv) return row;
+      return {
+        ...row,
+        joursPresents: srv.jours_presents ?? row.joursPresents,
+        joursAbsents: srv.jours_absents ?? row.joursAbsents,
+        joursRetard: srv.jours_retard ?? row.joursRetard,
+        joursJustifies: srv.jours_justifies ?? row.joursJustifies,
+        totalRetardMin: srv.retard_minutes ?? srv.total_retard_min ?? row.totalRetardMin,
+        totalHeuresTravaillees: srv.heures_travaillees ?? row.totalHeuresTravaillees,
+        overtimeHours: srv.heures_sup ?? row.overtimeHours,
+        totalBonusFerie: srv.bonus_feries ?? srv.total_bonus_feries ?? row.totalBonusFerie,
+        overtimeBonus: srv.bonus_heures_sup ?? row.overtimeBonus,
+        totalRetenues: srv.total_retenues ?? row.totalRetenues,
+        netEstime: srv.net_estime ?? srv.net_a_payer ?? srv.salaire_net ?? row.netEstime,
+      };
+    });
   }, [
     viewMode,
     empLookupQuery.data,
@@ -761,6 +878,7 @@ export default function RapportsScreen() {
     periodDates,
     periodLogsQuery.data,
     periodPresencesQuery.data,
+    serverPaieQuery.data,
     justificationsMap,
     horairesById,
     ferieSet,
@@ -800,12 +918,15 @@ export default function RapportsScreen() {
     if (!employeeSelf) {
       horairesQuery.refetch();
       feriesQuery.refetch();
+      tasksQuery.refetch();
+      if (entrepriseId) paieSettingsQuery.refetch();
     }
     empLookupQuery.refetch();
     if (viewMode === 'daily') report.refetch();
     else {
       periodLogsQuery.refetch();
       periodPresencesQuery.refetch();
+      serverPaieQuery.refetch();
     }
   };
 
@@ -1021,7 +1142,7 @@ export default function RapportsScreen() {
           onPress={handleExportXLSX}
         >
           <Ionicons name="grid-outline" size={16} color={colors.teal} />
-          <Text style={s.exportText}>Excel</Text>
+          <Text style={s.exportText}>{t('rapports.excel')}</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={[s.exportBtn, activeRowsCount === 0 && { opacity: 0.5 }]}
@@ -1033,34 +1154,57 @@ export default function RapportsScreen() {
           }
         >
           <Ionicons name="document-text-outline" size={16} color={colors.success} />
-          <Text style={s.exportText}>CSV</Text>
+          <Text style={s.exportText}>{t('rapports.csv')}</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={[s.exportBtn, activeRowsCount === 0 && { opacity: 0.5 }]}
           disabled={activeRowsCount === 0}
-          onPress={() =>
-            viewMode === 'daily'
-              ? exportToPDF({
-                  title: `Rapport Présences & Retenues — ${date}`,
-                  subtitle: `Présents : ${dailyPresents} | Retards : ${dailyRetards} (${dailyRetardMinTotal} min) | Absents : ${dailyAbsents} | Bonus fériés : ${dailyBonusStr} | Retenues : ${dailyRetenuesStr}`,
-                  filename: `presences_${date}.pdf`,
-                  headers: exportDailyHeaders,
-                  rows: exportDailyRows,
-                  footerRow: exportDailyFooter,
-                })
-              : exportToPDF({
-                  title: `Synthèse Paie & Présences — ${periodFrom} au ${periodTo}`,
-                  subtitle: `Employés : ${periodFiltered.length} | Heures : ${periodTotalHours}h (sup. ${periodTotalOvertimeHours}h) | Bonus : ${periodBonusSupStr} | Retenues : ${periodRetenuesStr} | Net estimé : ${periodNetStr}`,
-                  filename: `paie_${periodFrom}_${periodTo}.pdf`,
-                  headers: exportPeriodHeaders,
-                  rows: exportPeriodRows,
-                  footerRow: exportPeriodFooter,
-                  orientation: 'landscape',
-                })
-          }
+          onPress={async () => {
+            if (viewMode === 'daily') {
+              const ok = await downloadServerPdfEndpoint('/api/rapports/presences/pdf', {
+                params: {
+                  date,
+                  entreprise_id: entrepriseId || undefined,
+                  site_id: selectedSiteId || undefined,
+                  departement_id: selectedDeptId || undefined,
+                },
+                filename: `presences_${date}.pdf`,
+              });
+              if (ok) return;
+              exportToPDF({
+                title: `Rapport Présences & Retenues — ${date}`,
+                subtitle: `Présents : ${dailyPresents} | Retards : ${dailyRetards} (${dailyRetardMinTotal} min) | Absents : ${dailyAbsents} | Bonus fériés : ${dailyBonusStr} | Retenues : ${dailyRetenuesStr}`,
+                filename: `presences_${date}.pdf`,
+                headers: exportDailyHeaders,
+                rows: exportDailyRows,
+                footerRow: exportDailyFooter,
+              });
+            } else {
+              const ok = await downloadServerPdfEndpoint('/api/rapports/paie/pdf', {
+                params: {
+                  du: periodFrom,
+                  au: periodTo,
+                  entreprise_id: entrepriseId || undefined,
+                  site_id: selectedSiteId || undefined,
+                  departement_id: selectedDeptId || undefined,
+                },
+                filename: `paie_${periodFrom}_${periodTo}.pdf`,
+              });
+              if (ok) return;
+              exportToPDF({
+                title: `Synthèse Paie & Présences — ${periodFrom} au ${periodTo}`,
+                subtitle: `Employés : ${periodFiltered.length} | Heures : ${periodTotalHours}h (sup. ${periodTotalOvertimeHours}h) | Bonus : ${periodBonusSupStr} | Retenues : ${periodRetenuesStr} | Net estimé : ${periodNetStr}`,
+                filename: `paie_${periodFrom}_${periodTo}.pdf`,
+                headers: exportPeriodHeaders,
+                rows: exportPeriodRows,
+                footerRow: exportPeriodFooter,
+                orientation: 'landscape',
+              });
+            }
+          }}
         >
           <Ionicons name="download-outline" size={16} color={colors.danger} />
-          <Text style={s.exportText}>PDF</Text>
+          <Text style={s.exportText}>{t('rapports.pdf')}</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={[s.exportBtn, activeRowsCount === 0 && { opacity: 0.5 }]}
@@ -1085,7 +1229,7 @@ export default function RapportsScreen() {
           }
         >
           <Ionicons name="print-outline" size={16} color={colors.primary} />
-          <Text style={s.exportText}>Imprimer</Text>
+          <Text style={s.exportText}>{t('rapports.print')}</Text>
         </TouchableOpacity>
         {viewMode === 'daily' && canManagePresences && (
           <TouchableOpacity
@@ -1095,17 +1239,17 @@ export default function RapportsScreen() {
           >
             <Ionicons name="calculator-outline" size={16} color={colors.primary} />
             <Text style={s.exportText}>
-              {recalcMutation.isPending ? 'Calcul...' : 'Recalculer'}
+              {recalcMutation.isPending ? t('rapports.calculating') : t('rapports.recalculate')}
             </Text>
           </TouchableOpacity>
         )}
-        {!employeeSelf && (
+        {canManagePresences && (
           <TouchableOpacity
             style={[s.exportBtn, showRules && { borderColor: colors.primary, backgroundColor: colors.accentSurface }]}
             onPress={() => setShowRules((v) => !v)}
           >
             <Ionicons name="options-outline" size={16} color={showRules ? colors.primary : colors.text} />
-            <Text style={[s.exportText, showRules && { color: colors.primary }]}>Règles</Text>
+            <Text style={[s.exportText, showRules && { color: colors.primary }]}>{t('rapports.rules')}</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -1113,8 +1257,8 @@ export default function RapportsScreen() {
       {/* Switch Journalier / Synthèse Paie */}
       <View style={s.modeRow}>
         {[
-          ['daily', 'Journalier'],
-          ...(!employeeSelf ? [['period', 'Synthèse Paie']] : []),
+          ['daily', t('rapports.daily')],
+          ...(!employeeSelf ? [['period', t('rapports.periodShort')]] : []),
         ].map(([k, lbl]) => (
           <TouchableOpacity
             key={k}
@@ -1130,7 +1274,7 @@ export default function RapportsScreen() {
         ))}
       </View>
 
-      {!employeeSelf && showRules && (
+      {canManagePresences && showRules && (
         <Card style={{ marginBottom: 10, backgroundColor: colors.surfaceMuted }}>
           <Text style={s.ruleTitle}>Règle de déduction des retards</Text>
           <View style={s.rulesWrap}>
@@ -1230,7 +1374,7 @@ export default function RapportsScreen() {
                 setEndDate(w.end);
               }}
             >
-              <Text style={s.chipText}>Cette semaine</Text>
+              <Text style={s.chipText}>{t('rapports.thisWeek')}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={s.chip}
@@ -1240,7 +1384,7 @@ export default function RapportsScreen() {
                 setEndDate(m.end);
               }}
             >
-              <Text style={s.chipText}>Ce mois</Text>
+              <Text style={s.chipText}>{t('rapports.thisMonth')}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={s.chip}
@@ -1250,7 +1394,7 @@ export default function RapportsScreen() {
                 setEndDate(pm.end);
               }}
             >
-              <Text style={s.chipText}>Mois préc.</Text>
+              <Text style={s.chipText}>{t('rapports.prevMonth')}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={s.chip}
@@ -1260,9 +1404,33 @@ export default function RapportsScreen() {
                 setEndDate(cy.end);
               }}
             >
-              <Text style={s.chipText}>Cycle paie (J{activeRhSettings.jour_debut_paie})</Text>
+              <Text style={s.chipText}>{t('rapports.payCycle')} (J{activeRhSettings.jour_debut_paie})</Text>
             </TouchableOpacity>
           </ScrollView>
+        </View>
+      )}
+
+      {((viewMode === 'daily' && !dailyDateValid) || (viewMode === 'period' && !periodDatesValid)) && (
+        <View style={s.anomalyBanner}>
+          <Text style={s.anomalyText}>
+            Format de date invalide (attendu : AAAA-MM-JJ{viewMode === 'period' ? ' et Début ≤ Fin' : ''}).
+          </Text>
+        </View>
+      )}
+
+      {viewMode === 'period' && periodDatesValid && periodDates.length >= 62 && (
+        <View style={s.anomalyBanner}>
+          <Text style={s.anomalyText}>
+            Plage limitée à 62 jours maximum pour les calculs détaillés de paie.
+          </Text>
+        </View>
+      )}
+
+      {!employeeSelf && (horairesQuery.isError || feriesQuery.isError) && (
+        <View style={s.anomalyBanner}>
+          <Text style={s.anomalyText}>
+            Horaires ou jours fériés indisponibles : certaines retenues ou majorations peuvent être partielles.
+          </Text>
         </View>
       )}
 
@@ -1277,7 +1445,7 @@ export default function RapportsScreen() {
 
       <TextInput
         style={s.input}
-        placeholder="Rechercher un employé (nom, matricule)..."
+        placeholder={t('rapports.searchEmployee')}
         placeholderTextColor={colors.textMuted}
         value={empSearch}
         onChangeText={setEmpSearch}
@@ -1353,48 +1521,48 @@ export default function RapportsScreen() {
         <View style={s.statsRow}>
           <Card style={s.statBox}>
             <Text style={[s.statNum, { color: colors.success }]}>{dailyPresents}</Text>
-            <Text style={s.muted}>Présents</Text>
+            <Text style={s.muted}>{t('rapports.presents')}</Text>
           </Card>
           <Card style={s.statBox}>
             <Text style={[s.statNum, { color: colors.warning }]}>{dailyRetards}</Text>
-            <Text style={s.muted}>Retards ({dailyRetardMinTotal} min)</Text>
+            <Text style={s.muted}>{t('rapports.retards')} ({dailyRetardMinTotal} min)</Text>
           </Card>
           <Card style={s.statBox}>
             <Text style={[s.statNum, { color: colors.danger }]}>{dailyAbsents}</Text>
-            <Text style={s.muted}>Absents</Text>
+            <Text style={s.muted}>{t('rapports.absents')}</Text>
           </Card>
           <Card style={s.statBox}>
             <Text style={[s.statMoney, { color: colors.successText }]}>{dailyBonusStr}</Text>
-            <Text style={s.muted}>Bonus fériés</Text>
+            <Text style={s.muted}>{t('rapports.bonusFeries')}</Text>
           </Card>
           <Card style={s.statBox}>
             <Text style={[s.statMoney, { color: colors.danger }]}>{dailyRetenuesStr}</Text>
-            <Text style={s.muted}>Retenues</Text>
+            <Text style={s.muted}>{t('rapports.retenues')}</Text>
           </Card>
         </View>
       ) : (
         <View style={s.statsRow}>
           <Card style={s.statBox}>
             <Text style={[s.statNum, { color: colors.primary }]}>{periodFiltered.length}</Text>
-            <Text style={s.muted}>Employés</Text>
+            <Text style={s.muted}>{t('rapports.employees')}</Text>
           </Card>
           <Card style={s.statBox}>
             <Text style={[s.statNum, { color: colors.text }]}>{periodTotalHours}h</Text>
             <Text style={s.muted}>
-              Heures{periodTotalOvertimeHours > 0 ? ` (+${periodTotalOvertimeHours}h sup)` : ''}
+              {t('rapports.hoursWorked')}{periodTotalOvertimeHours > 0 ? ` (+${periodTotalOvertimeHours}h)` : ''}
             </Text>
           </Card>
           <Card style={s.statBox}>
             <Text style={[s.statMoney, { color: colors.successText }]}>{periodBonusSupStr}</Text>
-            <Text style={s.muted}>Bonus + H.Sup</Text>
+            <Text style={s.muted}>{t('rapports.bonusPlusOt')}</Text>
           </Card>
           <Card style={s.statBox}>
             <Text style={[s.statMoney, { color: colors.danger }]}>{periodRetenuesStr}</Text>
-            <Text style={s.muted}>Retenues</Text>
+            <Text style={s.muted}>{t('rapports.retenues')}</Text>
           </Card>
           <Card style={s.statBox}>
             <Text style={[s.statMoney, { color: colors.success }]}>{periodNetStr}</Text>
-            <Text style={s.muted}>Net estimé</Text>
+            <Text style={s.muted}>{t('rapports.netEstime')}</Text>
           </Card>
         </View>
       )}
@@ -1406,7 +1574,7 @@ export default function RapportsScreen() {
           contentContainerStyle={{ paddingBottom: 32 }}
           keyboardShouldPersistTaps="handled"
           refreshControl={<RefreshControl refreshing={isRefetchingActive} onRefresh={refreshAll} />}
-          ListEmptyComponent={<EmptyState message="Aucune donnée de présence pour ces critères" />}
+          ListEmptyComponent={<EmptyState message={t('rapports.noData')} />}
           renderItem={({ item: r }) => {
             const tone = getToneForStatut(r.statut);
             const fin = r.fin || {};
@@ -1733,6 +1901,7 @@ export default function RapportsScreen() {
                 <Button
                   title="Annuler la justification"
                   variant="outline"
+                  disabled={justifMutation.isPending}
                   onPress={() =>
                     justifMutation.mutate({
                       employeId: justifRow.employe_id,
@@ -1928,4 +2097,3 @@ const makeSForTheme = () => StyleSheet.create({
     borderBottomColor: colors.border,
   },
 });
-let s = makeSForTheme();

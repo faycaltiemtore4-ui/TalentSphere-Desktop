@@ -1,17 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../../../hooks/useAuth';
+import { authApi } from '../api';
 import {
   resolveLoginCandidates,
   getLastLoginIdentifier,
   saveLastLoginIdentifier,
 } from '../../../utils/employeeAccount';
 import { colors } from '../../../theme/colors';
+import { useI18n } from '../../../context/I18nContext';
 import PWAInstallButton from '../../../components/PWAInstallButton';
 import PrivacyPolicyModal from '../../../components/PrivacyPolicyModal';
 
 export default function LoginScreen({ onShowOnboarding }) {
   const { login } = useAuth();
+  const { lang, setLang, t, languages } = useI18n();
   const [email, setEmail] = useState(() => getLastLoginIdentifier());
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -19,6 +22,14 @@ export default function LoginScreen({ onShowOnboarding }) {
   const [slowWake, setSlowWake] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [error, setError] = useState('');
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetStep, setResetStep] = useState('request');
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetCode, setResetCode] = useState('');
+  const [resetNewPwd, setResetNewPwd] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetErr, setResetErr] = useState('');
+  const [resetMsg, setResetMsg] = useState('');
 
   useEffect(() => {
     if (!loading) {
@@ -33,7 +44,7 @@ export default function LoginScreen({ onShowOnboarding }) {
     e.preventDefault();
     const candidates = resolveLoginCandidates(email);
     if (candidates.length === 0 || !password) {
-      setError('Identifiant et mot de passe requis.');
+      setError(t('login.errorMissing'));
       return;
     }
     setLoading(true);
@@ -52,9 +63,65 @@ export default function LoginScreen({ onShowOnboarding }) {
           }
         }
       }
-      setError(lastErr?.message || 'Identifiants invalides.');
+      setError(lastErr?.message || t('login.errorInvalid'));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const openResetModal = () => {
+    setResetEmail(email || '');
+    setResetCode('');
+    setResetNewPwd('');
+    setResetStep('request');
+    setResetErr('');
+    setResetMsg('');
+    setResetOpen(true);
+  };
+
+  const handleRequestReset = async (e) => {
+    e.preventDefault();
+    const candidates = resolveLoginCandidates(resetEmail);
+    const targetEmail = candidates[0] || '';
+    if (!targetEmail || !targetEmail.includes('@')) {
+      setResetErr(t('login.resetInvalidEmail'));
+      return;
+    }
+    setResetBusy(true);
+    setResetErr('');
+    setResetMsg('');
+    try {
+      const res = await authApi.forgotPassword(targetEmail);
+      setResetEmail(targetEmail);
+      setResetStep('confirm');
+      setResetMsg(res?.message || t('login.resetSentMsg'));
+    } catch (err) {
+      setResetErr(err?.message || t('login.resetSendErr'));
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  const handleConfirmReset = async (e) => {
+    e.preventDefault();
+    if (!resetCode.trim() || resetNewPwd.length < 8) {
+      setResetErr(t('login.resetCodeInvalid'));
+      return;
+    }
+    setResetBusy(true);
+    setResetErr('');
+    setResetMsg('');
+    try {
+      const res = await authApi.resetPassword(resetEmail.trim(), resetCode.trim(), resetNewPwd);
+      setResetOpen(false);
+      setPassword('');
+      setError('');
+      setEmail(resetEmail.trim());
+      setResetMsg(res?.message || t('login.resetSuccessMsg'));
+    } catch (err) {
+      setResetErr(err?.message || t('login.resetConfirmErr'));
+    } finally {
+      setResetBusy(false);
     }
   };
 
@@ -82,6 +149,27 @@ export default function LoginScreen({ onShowOnboarding }) {
           boxShadow: '0 8px 24px rgba(15, 23, 42, 0.05)',
         }}
       >
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 4, marginBottom: 4 }}>
+          {languages.map((item) => (
+            <button
+              key={item.code}
+              type="button"
+              onClick={() => setLang(item.code)}
+              style={{
+                padding: '4px 9px',
+                borderRadius: 8,
+                border: `1px solid ${lang === item.code ? colors.primary : colors.border}`,
+                backgroundColor: lang === item.code ? colors.accentSurface : colors.surfaceMuted,
+                color: lang === item.code ? colors.primary : colors.textMuted,
+                fontSize: 11.5,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              {item.short}
+            </button>
+          ))}
+        </div>
         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 12 }}>
           <img
             src="./assets/icon.png"
@@ -116,14 +204,14 @@ export default function LoginScreen({ onShowOnboarding }) {
             fontSize: 14,
           }}
         >
-          Connexion à votre espace
+          {t('login.subtitle')}
         </p>
 
         <form onSubmit={submit}>
           <input
             className="input"
             type="text"
-            placeholder="Email, téléphone ou matricule"
+            placeholder={t('login.identifierPlaceholder')}
             autoComplete="username"
             autoCapitalize="none"
             value={email}
@@ -133,7 +221,7 @@ export default function LoginScreen({ onShowOnboarding }) {
             <input
               className="input"
               type={showPassword ? 'text' : 'password'}
-              placeholder="Mot de passe"
+              placeholder={t('login.passwordPlaceholder')}
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -142,7 +230,7 @@ export default function LoginScreen({ onShowOnboarding }) {
             <button
               type="button"
               onClick={() => setShowPassword((v) => !v)}
-              aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+              aria-label={showPassword ? t('login.hidePwd') : t('login.showPwd')}
               style={{
                 position: 'absolute',
                 right: 10,
@@ -171,15 +259,31 @@ export default function LoginScreen({ onShowOnboarding }) {
             style={{ backgroundColor: colors.primary }}
             disabled={loading}
           >
-            {loading ? <span className="spinner-sm" /> : 'Se connecter'}
+            {loading ? <span className="spinner-sm" /> : t('login.connectBtn')}
+          </button>
+          <button
+            type="button"
+            onClick={openResetModal}
+            style={{
+              width: '100%',
+              marginTop: 10,
+              padding: '6px 8px',
+              background: 'none',
+              border: 'none',
+              color: colors.primary,
+              fontSize: 13,
+              fontWeight: 600,
+              cursor: 'pointer',
+              textAlign: 'center',
+            }}
+          >
+            {t('login.forgotPassword')}
           </button>
         </form>
 
         {loading && (
           <p style={{ textAlign: 'center', color: colors.textMuted, marginTop: 14, fontSize: 13.5 }}>
-            {slowWake
-              ? "Réveil du serveur en cours (jusqu'à 30–45 s au premier démarrage)..."
-              : 'Connexion au serveur en cours...'}
+            {slowWake ? t('login.wakingServer') : t('login.connectingServer')}
           </p>
         )}
 
@@ -200,7 +304,7 @@ export default function LoginScreen({ onShowOnboarding }) {
               textAlign: 'center',
             }}
           >
-            Découvrir l&apos;application (guide première installation)
+            {t('login.discoverGuide')}
           </button>
         )}
 
@@ -221,12 +325,135 @@ export default function LoginScreen({ onShowOnboarding }) {
             textDecoration: 'underline',
           }}
         >
-          Politique de confidentialité &amp; protection des données
+          {t('login.privacyLink')}
         </button>
 
         <PWAInstallButton variant="card" />
       </div>
       <PrivacyPolicyModal visible={privacyOpen} onClose={() => setPrivacyOpen(false)} />
+      {resetOpen && (
+        <div
+          className="modal-backdrop"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+            zIndex: 80,
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: 400,
+              backgroundColor: colors.card,
+              borderRadius: 16,
+              border: `1px solid ${colors.border}`,
+              padding: 22,
+            }}
+          >
+            <h2 style={{ margin: '0 0 6px', fontSize: 18, color: colors.text }}>
+              {t('login.resetTitle')}
+            </h2>
+            <p style={{ margin: '0 0 14px', fontSize: 13, color: colors.textMuted }}>
+              {resetStep === 'request'
+                ? t('login.resetEmailPrompt')
+                : t('login.resetConfirmPrompt')}
+            </p>
+            <form onSubmit={resetStep === 'request' ? handleRequestReset : handleConfirmReset}>
+              <input
+                className="input"
+                type="email"
+                placeholder={t('login.resetEmailPlaceholder')}
+                value={resetEmail}
+                onChange={(e) => setResetEmail(e.target.value)}
+                disabled={resetStep === 'confirm'}
+              />
+              {resetStep === 'confirm' && (
+                <>
+                  <input
+                    className="input"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={10}
+                    placeholder={t('login.resetCodePlaceholder')}
+                    value={resetCode}
+                    onChange={(e) => setResetCode(e.target.value)}
+                  />
+                  <input
+                    className="input"
+                    type="password"
+                    placeholder={t('login.resetNewPwdPlaceholder')}
+                    value={resetNewPwd}
+                    onChange={(e) => setResetNewPwd(e.target.value)}
+                  />
+                </>
+              )}
+              {!!resetErr && (
+                <div style={{ color: colors.danger, fontSize: 13, marginBottom: 10 }}>{resetErr}</div>
+              )}
+              {!!resetMsg && (
+                <div style={{ color: colors.success, fontSize: 13, marginBottom: 10 }}>{resetMsg}</div>
+              )}
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => setResetOpen(false)}
+                  style={{
+                    flex: 1,
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    border: `1px solid ${colors.border}`,
+                    background: 'none',
+                    color: colors.text,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {t('common.cancel')}
+                </button>
+                <button
+                  type="submit"
+                  className="btn"
+                  disabled={resetBusy}
+                  style={{ flex: 1, backgroundColor: colors.primary }}
+                >
+                  {resetBusy
+                    ? t('login.sending')
+                    : resetStep === 'request'
+                      ? t('login.sendCode')
+                      : t('login.validate')}
+                </button>
+              </div>
+              {resetStep === 'confirm' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResetStep('request');
+                    setResetErr('');
+                    setResetMsg('');
+                  }}
+                  style={{
+                    width: '100%',
+                    marginTop: 10,
+                    background: 'none',
+                    border: 'none',
+                    color: colors.textMuted,
+                    fontSize: 12,
+                    cursor: 'pointer',
+                    textDecoration: 'underline',
+                  }}
+                >
+                  {t('login.resendOrChange')}
+                </button>
+              )}
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

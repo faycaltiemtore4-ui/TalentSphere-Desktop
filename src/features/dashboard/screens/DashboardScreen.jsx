@@ -22,6 +22,7 @@ import InstallationPvModal from '../../../components/InstallationPvModal';
 import { getLocalEmployeeConsent, fetchEmployeeConsent } from '../../../utils/complianceStore';
 import { colors } from '../../../theme/colors';
 import { spacing } from '../../../theme/spacing';
+import { useI18n } from '../../../context/I18nContext';
 
 function getLocalTodayStr() {
   const now = new Date();
@@ -44,6 +45,7 @@ function isSameLocalDay(raw, todayStr) {
 }
 
 function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0 }) {
+  const { t, lang } = useI18n();
   const ctx = useAuth();
   const { user, modules = [] } = ctx;
   const canUsePhoneQrClockIn = isMobilePhoneDevice();
@@ -81,7 +83,7 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
         const res = await pointagesApi.list({
           entreprise_id: activeEntId || undefined,
           date: todayStr,
-          limit: 200,
+          limit: 500,
         });
         return res?.items || [];
       } catch {
@@ -89,7 +91,8 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
       }
     },
     enabled: canViewPointages,
-    refetchInterval: 30000,
+    refetchInterval: 120000,
+    refetchIntervalInBackground: false,
   });
 
   const pointeusesQuery = useQuery({
@@ -99,7 +102,8 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
         .list({ entreprise_id: activeEntId || undefined })
         .catch(() => []),
     enabled: canViewTerminals,
-    refetchInterval: 30000,
+    refetchInterval: 120000,
+    refetchIntervalInBackground: false,
   });
 
   const todayScans = useMemo(() => {
@@ -144,9 +148,9 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
     (pt) => pt.resultat === 'refuse' || pt.resultat === 'inconnu'
   ).length;
 
-  let perimetre = 'Toute votre entreprise';
-  if (isTech) perimetre = `${entrepriseIds.length || entList.length} entreprise(s) confiée(s)`;
-  else if (portee === 'sites') perimetre = `${siteIds.length} site(s) autorisé(s)`;
+  let perimetre = t('dashboard.scopeWholeEnterprise');
+  if (isTech) perimetre = `${entrepriseIds.length || entList.length} ${t('dashboard.scopeEnterprisesCount')}`;
+  else if (portee === 'sites') perimetre = `${siteIds.length} ${t('dashboard.scopeSitesCount')}`;
 
   const isRefreshing = pointagesQuery.isRefetching || pointeusesQuery.isRefetching;
 
@@ -154,7 +158,7 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <div>
-          <div style={{ fontSize: 22, fontWeight: 700, color: colors.text }}>Bienvenue 👋</div>
+          <div style={{ fontSize: 22, fontWeight: 700, color: colors.text }}>{t('dashboard.welcome')}</div>
           <div style={{ color: colors.textMuted, marginTop: 2, fontSize: 13 }}>
             {isEmployee
               ? [user.employe_prenom, user.employe_nom].filter(Boolean).join(' ') || user.email
@@ -165,7 +169,7 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
           <button
             type="button"
             className="icon-btn"
-            title="Actualiser"
+            title={t('common.refresh')}
             disabled={isRefreshing}
             onClick={() => {
               if (canViewPointages) pointagesQuery.refetch();
@@ -186,7 +190,7 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
             entreprises={entList}
             value={activeEntId}
             allowAll
-            allLabel="— Toutes mes entreprises —"
+            allLabel={t('dashboard.allEnterprisesOption')}
             onChange={(val) => selectEntreprise(val)}
           />
         </div>
@@ -211,10 +215,10 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
               <FileCheck2 size={20} color={colors.warningText} />
               <div>
                 <div style={{ fontSize: 13.5, fontWeight: 700, color: colors.warningText }}>
-                  Consentement employé à signer
+                  {t('dashboard.consentTodoTitle')}
                 </div>
                 <div style={{ fontSize: 12, color: colors.warningText, opacity: 0.9 }}>
-                  Merci de lire et signer électroniquement votre accord de suivi de présence et pointage sur site.
+                  {t('dashboard.consentTodoDesc')}
                 </div>
               </div>
             </div>
@@ -232,7 +236,7 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
                 cursor: 'pointer',
               }}
             >
-              Lire & signer
+              {t('dashboard.readAndSign')}
             </button>
           </div>
         </Card>
@@ -249,10 +253,10 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
                 {pointagesQuery.isLoading ? '–' : todayScans.length}
               </div>
               <div style={{ fontSize: 13, fontWeight: 600, color: colors.text, marginTop: 2 }}>
-                {isEmployee ? 'Mes pointages du jour' : 'Pointages du jour'}
+                {isEmployee ? t('dashboard.myScansToday') : t('dashboard.scansToday')}
               </div>
               <div style={{ fontSize: 11, color: rejetsCount > 0 ? colors.danger : colors.textMuted, marginTop: 2 }}>
-                {rejetsCount > 0 ? `${rejetsCount} rejet(s) · ` : ''}Voir historique →
+                {rejetsCount > 0 ? `${rejetsCount} ${t('dashboard.rejections')} · ` : ''}{t('dashboard.historyArrow')}
               </div>
             </Card>
           )}
@@ -265,10 +269,10 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
                 {pointagesQuery.isLoading ? '–' : retardsCount}
               </div>
               <div style={{ fontSize: 13, fontWeight: 600, color: colors.text, marginTop: 2 }}>
-                {isEmployee ? 'Mes retards du jour' : 'Retards du jour'}
+                {isEmployee ? t('dashboard.myLatesToday') : t('dashboard.latesToday')}
               </div>
               <div style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>
-                Présences du jour →
+                {t('dashboard.presencesArrow')}
               </div>
             </Card>
           )}
@@ -281,10 +285,10 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
                 {pointeusesQuery.isLoading ? '–' : `${onlineTerms.length}/${terminals.length}`}
               </div>
               <div style={{ fontSize: 13, fontWeight: 600, color: colors.text, marginTop: 2 }}>
-                Bornes en ligne
+                {t('dashboard.terminalsOnline')}
               </div>
               <div style={{ fontSize: 11, color: offlineTerms.length > 0 ? colors.danger : colors.textMuted, marginTop: 2 }}>
-                {offlineTerms.length > 0 ? `${offlineTerms.length} hors ligne` : 'Toutes actives'}
+                {offlineTerms.length > 0 ? `${offlineTerms.length} ${t('dashboard.terminalsOffline')}` : t('dashboard.allTerminalsActive')}
               </div>
             </Card>
           )}
@@ -303,7 +307,7 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: colors.dangerText, fontSize: 13, fontWeight: 700 }}>
             <AlertTriangle size={16} />
             <span>
-              {offlineTerms.length} borne(s) hors ligne :{' '}
+              {offlineTerms.length} {t('dashboard.offlineAlertPrefix')}{' '}
               {offlineTerms
                 .slice(0, 2)
                 .map((p) => p.nom || p.serial || p.code_bios)
@@ -315,14 +319,14 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
 
       {!isEmployee && (
         <Card style={{ marginTop: spacing.md }}>
-          <div style={{ color: colors.textMuted, fontSize: 12 }}>Périmètre</div>
+          <div style={{ color: colors.textMuted, fontSize: 12 }}>{t('dashboard.scopeTitle')}</div>
           <div style={{ fontSize: 15, fontWeight: 600, color: colors.text, marginTop: 2 }}>
             {perimetre}
           </div>
           {modules.length > 0 && (
             <>
               <div style={{ color: colors.textMuted, fontSize: 12, marginTop: 12, marginBottom: 6 }}>
-                Modules actifs (touchez pour ouvrir)
+                {t('dashboard.activeModulesHint')}
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {modules.map((m) => {
@@ -347,7 +351,7 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
       {canViewPointages && todayScans.length > 0 && (
         <Card style={{ marginBottom: 12 }}>
           <div style={{ fontSize: 14, fontWeight: 700, color: colors.text, marginBottom: 8 }}>
-            Derniers pointages du jour
+            {t('dashboard.latestScansToday')}
           </div>
           {todayScans.slice(0, 4).map((pt, i) => {
             const methKey = String(pt.methode || 'biometrie').toLowerCase();
@@ -367,7 +371,7 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
             const dt = new Date(pt.date || pt.date_heure || pt.horodatage || pt.cree_le);
             const timeStr = Number.isNaN(dt.getTime())
               ? '—'
-              : dt.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+              : dt.toLocaleTimeString(lang === 'en' ? 'en-US' : 'fr-FR', { hour: '2-digit', minute: '2-digit' });
             return (
               <div
                 key={pt.id || i}
@@ -400,7 +404,7 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
             style={{ backgroundColor: '#0D9488' }}
           >
             <QrCode size={18} />
-            <span>Pointer avec QR Code</span>
+            <span>{t('dashboard.btnQrClock')}</span>
           </button>
         )}
 
@@ -413,7 +417,7 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
               style={{ backgroundColor: colors.success }}
             >
               <Wrench size={18} />
-              <span>Installer une pointeuse (Assistant BIOS)</span>
+              <span>{t('dashboard.btnInstallTerminal')}</span>
             </button>
           </Can>
         )}
@@ -426,7 +430,7 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
             style={{ backgroundColor: colors.accentSurface, color: colors.primary, border: `1px solid ${colors.primary}` }}
           >
             <ClipboardCheck size={18} color={colors.primary} />
-            <span>PV & Recette d&apos;installation client</span>
+            <span>{t('dashboard.btnPvClient')}</span>
           </button>
         )}
 
@@ -439,7 +443,7 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
               style={{ backgroundColor: colors.card, color: colors.text, border: `1px solid ${colors.border}` }}
             >
               <Users size={18} color={colors.primary} />
-              <span>Organisation (Sites, Employés, Horaires)</span>
+              <span>{t('dashboard.btnOrganisation')}</span>
             </button>
           </Can>
         )}
@@ -453,7 +457,7 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
               style={{ backgroundColor: colors.card, color: colors.text, border: `1px solid ${colors.border}` }}
             >
               <Cpu size={18} color={colors.primary} />
-              <span>Pointeuses & Diagnostic</span>
+              <span>{t('dashboard.btnTerminalsDiag')}</span>
             </button>
           </Can>
         )}
@@ -466,7 +470,7 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
             style={{ backgroundColor: colors.primary }}
           >
             <FileBarChart2 size={18} />
-            <span>Présences & Exports PDF/CSV</span>
+            <span>{t('dashboard.btnReports')}</span>
           </button>
         </Can>
 
@@ -478,7 +482,7 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
             style={{ backgroundColor: colors.card, color: colors.text, border: `1px solid ${colors.border}` }}
           >
             <FileCheck2 size={18} color={consentRecord ? colors.success : colors.warning} />
-            <span>{consentRecord ? 'Mon consentement signé (PDF)' : 'Signer mon consentement employé'}</span>
+            <span>{consentRecord ? t('dashboard.btnConsentSigned') : t('dashboard.btnConsentSign')}</span>
           </button>
         )}
 
@@ -490,7 +494,7 @@ function GenericDashboard({ onNavigateSpace, onInstallTerminal, guideVersion = 0
             style={{ backgroundColor: colors.card, color: colors.text, border: `1px solid ${colors.border}` }}
           >
             <UserCircle2 size={18} color={colors.primary} />
-            <span>Mon compte & sécurité</span>
+            <span>{t('dashboard.btnMyAccount')}</span>
           </button>
         )}
       </div>

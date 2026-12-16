@@ -243,6 +243,7 @@ export default function EquipementsScreen({ onNavigateSpace }) {
           site_id: siteId,
           departement_id: deptId,
           nom: deviceNom.trim() || `QR ${selectedSiteObj.nom}`,
+          device_type: 'qrcode_site',
           type_appareil: 'qrcode_site',
         });
       } else {
@@ -271,6 +272,7 @@ export default function EquipementsScreen({ onNavigateSpace }) {
       nom:
         deviceNom.trim() ||
         (selectedModCode === 'rfid' ? 'Lecteur RFID' : 'Pointeuse Biométrique'),
+      device_type: selectedModCode,
       type_appareil: selectedModCode,
     });
   };
@@ -691,7 +693,7 @@ export default function EquipementsScreen({ onNavigateSpace }) {
             </div>
           ) : (
             devices.map((d) => {
-              const typeKey = d.type_appareil || 'biometrie';
+              const typeKey = d.device_type || d.type_appareil || 'biometrie';
               const siteObj = siteMap[String(d.site_id)];
               const siteNom = d.site_nom || siteObj?.nom;
               const deptNom = d.departement_nom || deptMap[String(d.departement_id)]?.nom;

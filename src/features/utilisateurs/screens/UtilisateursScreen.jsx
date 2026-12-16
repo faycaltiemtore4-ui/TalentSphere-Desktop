@@ -202,6 +202,8 @@ export default function UtilisateursScreen() {
   const [scopeUser, setScopeUser] = useState(null);
   const [selectedScopeIds, setSelectedScopeIds] = useState([]);
   const [scopeLoading, setScopeLoading] = useState(false);
+  const [scopeLoadError, setScopeLoadError] = useState(false);
+  const [confirmToggleUserId, setConfirmToggleUserId] = useState(null);
 
   const [modalError, setModalError] = useState('');
   const [feedback, setFeedback] = useState(null);
@@ -324,9 +326,12 @@ export default function UtilisateursScreen() {
         const prev = originalMap[code];
         return !prev || Number(prev.niveau) !== Number(entry.niveau);
       });
-      for (const [permission, entry] of updates) {
-        await utilisateursApi.setPermission(id, permission, Number(entry.niveau));
-      }
+      if (updates.length === 0) return 0;
+      const batch = updates.map(([permission, entry]) => ({
+        permission,
+        actif: Number(entry.niveau),
+      }));
+      await utilisateursApi.setPermissionsBatch(id, batch);
       return updates.length;
     },
     onSuccess: (count) => {
@@ -462,6 +467,7 @@ export default function UtilisateursScreen() {
   const openScope = async (u) => {
     setScopeUser(u);
     setModalError('');
+    setScopeLoadError(false);
     const inlineIds =
       u.role === ROLES.TECHNICIEN
         ? extractIdsFromList(u.entreprise_ids || u.entreprises)
@@ -478,7 +484,10 @@ export default function UtilisateursScreen() {
         setSelectedScopeIds(fetchedIds);
       }
     } catch {
-      // keep inlineIds if endpoint doesn't support GET
+      if (inlineIds.length === 0) {
+        setScopeLoadError(true);
+        setModalError("Impossible de charger la portée actuelle de cet utilisateur.");
+      }
     } finally {
       setScopeLoading(false);
     }
@@ -845,33 +854,72 @@ export default function UtilisateursScreen() {
               </button>
             )}
             {!isSelf && (
-              <button
-                type="button"
-                disabled={toggleStatutMutation.isPending}
-                onClick={() =>
-                  toggleStatutMutation.mutate({
-                    id: u.id,
-                    statut: isDesactive ? 'actif' : 'desactive',
-                  })
-                }
-                style={{
-                  padding: '8px 10px',
-                  borderRadius: 8,
-                  border: `1px solid ${isDesactive ? colors.successBorder : colors.dangerBorder}`,
-                  backgroundColor: isDesactive ? colors.successSoft : colors.dangerSoft,
-                  color: isDesactive ? colors.successText : colors.dangerText,
-                  fontSize: 12,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 4,
-                }}
-              >
-                <Power size={13} />
-                <span>{isDesactive ? 'Activer' : 'Désactiver'}</span>
-              </button>
+              confirmToggleUserId === u.id ? (
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <button
+                    type="button"
+                    disabled={toggleStatutMutation.isPending}
+                    onClick={() => {
+                      setConfirmToggleUserId(null);
+                      toggleStatutMutation.mutate({
+                        id: u.id,
+                        statut: isDesactive ? 'actif' : 'desactive',
+                      });
+                    }}
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      border: 'none',
+                      backgroundColor: isDesactive ? colors.success : colors.danger,
+                      color: '#fff',
+                      fontSize: 12,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Confirmer
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmToggleUserId(null)}
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      border: `1px solid ${colors.border}`,
+                      backgroundColor: colors.surfaceMuted,
+                      color: colors.text,
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Annuler
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={toggleStatutMutation.isPending}
+                  onClick={() => setConfirmToggleUserId(u.id)}
+                  style={{
+                    padding: '8px 10px',
+                    borderRadius: 8,
+                    border: `1px solid ${isDesactive ? colors.successBorder : colors.dangerBorder}`,
+                    backgroundColor: isDesactive ? colors.successSoft : colors.dangerSoft,
+                    color: isDesactive ? colors.successText : colors.dangerText,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 4,
+                  }}
+                >
+                  <Power size={13} />
+                  <span>{isDesactive ? 'Activer' : 'Désactiver'}</span>
+                </button>
+              )
             )}
           </div>
         )}
@@ -1279,11 +1327,13 @@ export default function UtilisateursScreen() {
                   if (nextRole === ROLES.SUPERADMIN) setEntrepriseId('');
                 }}
               >
-                {Object.entries(ROLE_LABELS).map(([k, lbl]) => (
-                  <option key={k} value={k}>
-                    {lbl}
-                  </option>
-                ))}
+                {Object.entries(ROLE_LABELS)
+                  .filter(([k]) => isSuperadmin || ![ROLES.SUPERADMIN, ROLES.TECHNICIEN].includes(k))
+                  .map(([k, lbl]) => (
+                    <option key={k} value={k}>
+                      {lbl}
+                    </option>
+                  ))}
               </select>
               {!isSuperadminTarget && (
                 <select
@@ -1449,11 +1499,18 @@ export default function UtilisateursScreen() {
                   if (next === ROLES.SUPERADMIN) setEditEntId('');
                 }}
               >
-                {Object.entries(ROLE_LABELS).map(([k, lbl]) => (
-                  <option key={k} value={k}>
-                    {lbl}
-                  </option>
-                ))}
+                {Object.entries(ROLE_LABELS)
+                  .filter(
+                    ([k]) =>
+                      isSuperadmin ||
+                      ![ROLES.SUPERADMIN, ROLES.TECHNICIEN].includes(k) ||
+                      k === editUser?.role
+                  )
+                  .map(([k, lbl]) => (
+                    <option key={k} value={k}>
+                      {lbl}
+                    </option>
+                  ))}
               </select>
 
               {editRole !== ROLES.SUPERADMIN && (
@@ -1785,7 +1842,7 @@ export default function UtilisateursScreen() {
               type="button"
               className="btn"
               style={{ backgroundColor: colors.primary }}
-              disabled={saveScopeMutation.isPending || scopeLoading}
+              disabled={saveScopeMutation.isPending || scopeLoading || scopeLoadError}
               onClick={() =>
                 saveScopeMutation.mutate({
                   userObj: scopeUser,

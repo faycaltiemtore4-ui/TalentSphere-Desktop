@@ -88,7 +88,7 @@ export default function RfidModuleScreen({
   onNavigateTab,
   onNavigateAdmin,
 }) {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
 
   const qc = useQueryClient();
   const { user } = useAuth();
@@ -162,7 +162,7 @@ export default function RfidModuleScreen({
   const rfidReaders = useMemo(() => {
     const raw = Array.isArray(pointeusesQuery.data) ? pointeusesQuery.data : [];
     return raw.filter((p) => {
-      const pType = String(p.type_appareil || 'biometrie').toLowerCase();
+      const pType = String(p.device_type || p.type_appareil || 'biometrie').toLowerCase();
       if (pType !== 'rfid') return false;
       if (p.entreprise_id && !subscribedEntIds.has(String(p.entreprise_id))) return false;
       if (effectiveEntId && String(p.entreprise_id) !== String(effectiveEntId)) return false;
@@ -1086,4 +1086,3 @@ const makeSForTheme = () => StyleSheet.create({
   closeBtn: { padding: 12, alignItems: 'center', marginTop: 4 },
   closeBtnText: { color: colors.danger, fontSize: 15, fontWeight: '700' },
 });
-let s = makeSForTheme();

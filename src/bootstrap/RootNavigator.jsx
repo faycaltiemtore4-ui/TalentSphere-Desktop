@@ -13,22 +13,23 @@ import {
 } from '../utils/onboardingStorage';
 
 export default function RootNavigator() {
-  const { isLoading, token, user } = useAuth();
+  const { isLoading, isAuthenticated, token, user } = useAuth();
   const [onboardingSeen, setOnboardingSeen] = useState(() => hasSeenAppOnboarding());
+  const authed = Boolean(user && (isAuthenticated || token));
 
   useEffect(() => {
-    if (!token || !user) return undefined;
+    if (!authed) return undefined;
     syncPendingComplianceRecords(user).catch(() => {});
     const onOnline = () => {
       syncPendingComplianceRecords(user).catch(() => {});
     };
     window.addEventListener('online', onOnline);
     return () => window.removeEventListener('online', onOnline);
-  }, [token, user]);
+  }, [authed, user]);
 
   if (isLoading) return <SplashScreen />;
 
-  if (!token || !user) {
+  if (!authed) {
     if (!onboardingSeen) {
       return (
         <>

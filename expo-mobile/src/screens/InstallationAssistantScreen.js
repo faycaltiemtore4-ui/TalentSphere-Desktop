@@ -28,7 +28,7 @@ import { colors } from '../theme/colors';
 import { useThemeStyles } from '../theme/useThemeStyles';
 
 export default function InstallationAssistantScreen({ route, navigation }) {
-  styles = useThemeStyles(makeStylesForTheme);
+  const styles = useThemeStyles(makeStylesForTheme);
 
   const qc = useQueryClient();
   const { entrepriseId: initialEntrepriseId } = route.params || {};
@@ -660,4 +660,3 @@ const makeStylesForTheme = () => StyleSheet.create({
   cancelButton: { padding: 15, alignItems: "center" },
   cancelButtonText: { color: colors.danger, fontSize: 16, fontWeight: "bold" },
 });
-let styles = makeStylesForTheme();

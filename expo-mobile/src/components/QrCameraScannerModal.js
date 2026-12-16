@@ -33,7 +33,7 @@ export default function QrCameraScannerModal({
   onScan,
   onClose,
 }) {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
 
   const [permission, requestPermission] = useCameraPermissions();
   const [torch, setTorch] = useState(false);
@@ -553,4 +553,3 @@ const makeSForTheme = () =>
     },
     controlText: { color: '#fff', fontSize: 12.5, fontWeight: '700' },
   });
-let s = makeSForTheme();

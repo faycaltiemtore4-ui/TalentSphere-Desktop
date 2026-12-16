@@ -2,7 +2,8 @@ import { Alert, Share } from 'react-native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
-import * as XLSX from 'xlsx';
+import client from '../services/http/client';
+import { buildXlsxBase64, bytesToBase64 } from './xlsxPure';
 
 export function escapeHtml(val) {
   return String(val ?? '')
@@ -13,9 +14,16 @@ export function escapeHtml(val) {
     .replace(/'/g, '&#39;');
 }
 
+export function sanitizeSpreadsheetCell(val) {
+  if (val === null || val === undefined) return '';
+  if (typeof val === 'number' || typeof val === 'boolean') return val;
+  const s = String(val);
+  return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+}
+
 export async function exportToCSV(filename, headers, rows) {
   const escapeCell = (val) => {
-    const s = val === null || val === undefined ? '' : String(val);
+    const s = String(sanitizeSpreadsheetCell(val));
     return `"${s.replace(/"/g, '""')}"`;
   };
   const csv =
@@ -24,8 +32,9 @@ export async function exportToCSV(filename, headers, rows) {
       '\r\n'
     );
 
+  let uri = null;
   try {
-    const uri = `${FileSystem.cacheDirectory}${filename}`;
+    uri = `${FileSystem.cacheDirectory}${filename}`;
     await FileSystem.writeAsStringAsync(uri, csv, { encoding: FileSystem.EncodingType.UTF8 });
     if (await Sharing.isAvailableAsync()) {
       await Sharing.shareAsync(uri, { mimeType: 'text/csv', dialogTitle: filename });
@@ -34,28 +43,35 @@ export async function exportToCSV(filename, headers, rows) {
     }
   } catch (e) {
     Alert.alert('Erreur export CSV', e.message || 'Impossible de générer le CSV');
+  } finally {
+    if (uri) {
+      FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+    }
   }
 }
 
-function buildWorksheet(headers = [], rows = [], footerRow = null) {
-  const aoa = [headers, ...rows];
-  if (Array.isArray(footerRow) && footerRow.length > 0) {
-    aoa.push(footerRow);
+function buildWorksheetData(headers = [], rows = [], footerRow = null) {
+  const safeHeaders = headers.map(sanitizeSpreadsheetCell);
+  const safeRows = rows.map((r) => (Array.isArray(r) ? r.map(sanitizeSpreadsheetCell) : []));
+  const safeFooter =
+    Array.isArray(footerRow) && footerRow.length > 0 ? footerRow.map(sanitizeSpreadsheetCell) : null;
+  const aoa = [safeHeaders, ...safeRows];
+  if (safeFooter) {
+    aoa.push(safeFooter);
   }
-  const ws = XLSX.utils.aoa_to_sheet(aoa);
-  ws['!cols'] = headers.map((h, colIdx) => {
+  const colWidths = safeHeaders.map((h, colIdx) => {
     let maxLen = String(h ?? '').length;
-    for (const r of rows) {
+    for (const r of safeRows) {
       const cellLen = String(r?.[colIdx] ?? '').length;
       if (cellLen > maxLen) maxLen = cellLen;
     }
-    if (Array.isArray(footerRow)) {
-      const fLen = String(footerRow[colIdx] ?? '').length;
+    if (safeFooter) {
+      const fLen = String(safeFooter[colIdx] ?? '').length;
       if (fLen > maxLen) maxLen = fLen;
     }
-    return { wch: Math.min(42, Math.max(10, maxLen + 3)) };
+    return Math.min(42, Math.max(10, maxLen + 3));
   });
-  return ws;
+  return { rows: aoa, colWidths };
 }
 
 export async function exportToXLSX({
@@ -66,26 +82,26 @@ export async function exportToXLSX({
   footerRow = null,
   sheets = null,
 }) {
+  let uri = null;
   try {
-    const wb = XLSX.utils.book_new();
     const targetSheets =
       Array.isArray(sheets) && sheets.length > 0
         ? sheets
         : [{ name: sheetName, headers, rows, footerRow }];
 
-    targetSheets.forEach((sh, idx) => {
+    const prepared = targetSheets.map((sh, idx) => {
       const safeName =
         String(sh?.name || `Feuille_${idx + 1}`)
           .replace(/[\\/*?:[\]]/g, ' ')
           .trim()
           .slice(0, 31) || `Feuille_${idx + 1}`;
-      const ws = buildWorksheet(sh?.headers || [], sh?.rows || [], sh?.footerRow || null);
-      XLSX.utils.book_append_sheet(wb, ws, safeName);
+      const wsData = buildWorksheetData(sh?.headers || [], sh?.rows || [], sh?.footerRow || null);
+      return { name: safeName, ...wsData };
     });
 
     const safeFile = filename.toLowerCase().endsWith('.xlsx') ? filename : `${filename}.xlsx`;
-    const b64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
-    const uri = `${FileSystem.cacheDirectory}${safeFile}`;
+    const b64 = buildXlsxBase64(prepared);
+    uri = `${FileSystem.cacheDirectory}${safeFile}`;
     await FileSystem.writeAsStringAsync(uri, b64, {
       encoding: FileSystem.EncodingType.Base64,
     });
@@ -99,6 +115,44 @@ export async function exportToXLSX({
     }
   } catch (e) {
     Alert.alert('Erreur export Excel', e.message || 'Impossible de générer le fichier Excel');
+  } finally {
+    if (uri) {
+      FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+    }
+  }
+}
+
+export async function downloadServerPdfEndpoint(
+  endpoint,
+  { method = 'GET', params = {}, data = undefined, filename = 'rapport.pdf' } = {}
+) {
+  let uri = null;
+  try {
+    const res = await client.request({
+      url: endpoint,
+      method,
+      params,
+      data,
+      responseType: 'arraybuffer',
+    });
+    const bytes = new Uint8Array(res.data || []);
+    if (!bytes.byteLength) return false;
+    const b64 = bytesToBase64(bytes);
+    const safeFile = filename.toLowerCase().endsWith('.pdf') ? filename : `${filename}.pdf`;
+    uri = `${FileSystem.cacheDirectory}${safeFile}`;
+    await FileSystem.writeAsStringAsync(uri, b64, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    if (await Sharing.isAvailableAsync()) {
+      await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: safeFile });
+    }
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (uri) {
+      FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+    }
   }
 }
 
@@ -165,11 +219,12 @@ export async function printHtmlDocument(html) {
 }
 
 export async function exportHtmlToPDF({ html, filename = 'document.pdf', isLandscape = false }) {
+  let uri = null;
   try {
-    const { uri } = await Print.printToFileAsync({
+    ({ uri } = await Print.printToFileAsync({
       html,
       ...(isLandscape ? { width: 842, height: 595 } : {}),
-    });
+    }));
     if (await Sharing.isAvailableAsync()) {
       await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: filename });
     } else {
@@ -177,6 +232,10 @@ export async function exportHtmlToPDF({ html, filename = 'document.pdf', isLands
     }
   } catch (e) {
     Alert.alert('Erreur export PDF', e.message || 'Impossible de générer le PDF');
+  } finally {
+    if (uri) {
+      FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+    }
   }
 }
 
@@ -188,12 +247,30 @@ export async function printTableDocument(opts) {
 export async function exportToPDF({
   title,
   subtitle,
-  filename,
+  filename = 'rapport.pdf',
   headers,
   rows,
   orientation = 'auto',
   footerRow = null,
 }) {
+  const safeRows = Array.isArray(rows) ? rows : [];
+  if (safeRows.length <= 450) {
+    const ok = await downloadServerPdfEndpoint('/api/rapports/pdf', {
+      method: 'POST',
+      data: {
+        title: title || 'Rapport TalentSphere',
+        subtitle: subtitle || '',
+        headers: headers || [],
+        rows: safeRows,
+        footerRow: Array.isArray(footerRow) && footerRow.length > 0 ? footerRow : undefined,
+        orientation,
+        filename,
+      },
+      filename,
+    });
+    if (ok) return;
+  }
+
   const { html, isLandscape } = buildTableHtml({
     title,
     subtitle,

@@ -18,6 +18,7 @@ import Card from '../../../components/ui/Card';
 import Badge from '../../../components/ui/Badge';
 import { Loading, EmptyState, ErrorState } from '../../../components/feedback/States';
 import { colors } from '../../../theme/colors';
+import { useI18n } from '../../../context/I18nContext';
 
 function formatDateTime(raw) {
   if (!raw) return { date: '—', time: '—' };
@@ -38,6 +39,7 @@ function getPointeuseKey(p) {
 }
 
 export default function PointagesScreen({ defaultMethode = '' }) {
+  const { t } = useI18n();
   const qc = useQueryClient();
   const { user } = useAuth();
   const isSuperAdmin = user?.role === ROLES.SUPERADMIN;
@@ -51,6 +53,8 @@ export default function PointagesScreen({ defaultMethode = '' }) {
   const [retardOnly, setRetardOnly] = useState(false);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [serverSkip, setServerSkip] = useState(0);
+  const serverLimit = 200;
   const [selected, setSelected] = useState(null);
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [resetConfirmText, setResetConfirmText] = useState('');
@@ -77,7 +81,8 @@ export default function PointagesScreen({ defaultMethode = '' }) {
 
   useEffect(() => {
     setPage(1);
-  }, [entrepriseId, selectedSiteId, selectedDeptId]);
+    setServerSkip(0);
+  }, [entrepriseId, selectedSiteId, selectedDeptId, dateFilter, resultatFilter]);
 
   const employes = useQuery({
     queryKey: ['employes-lookup', entrepriseId, employeeSelfId],
@@ -92,13 +97,15 @@ export default function PointagesScreen({ defaultMethode = '' }) {
   });
 
   const pointages = useQuery({
-    queryKey: ['pointages', entrepriseId, dateFilter, resultatFilter, employeeSelfId],
+    queryKey: ['pointages', entrepriseId, dateFilter, resultatFilter, employeeSelfId, serverSkip],
     queryFn: () =>
       pointagesApi.list({
         entreprise_id: entrepriseId || undefined,
         ...(employeeSelf ? { employe_id: employeeSelfId || '__none__' } : {}),
         date: dateFilter || undefined,
         resultat: resultatFilter === 'rejets' ? undefined : resultatFilter || undefined,
+        limit: serverLimit,
+        skip: serverSkip,
       }),
   });
 
@@ -213,7 +220,14 @@ export default function PointagesScreen({ defaultMethode = '' }) {
     rawEnts.map((ent) => [String(ent.id), ent.nom])
   );
 
-  const allItems = (pointages.data?.items || []).filter(
+  const rawItems = pointages.data?.items || [];
+  const totalServerPointages = Number(pointages.data?.total || rawItems.length);
+  const hasServerPagination = totalServerPointages > serverLimit || serverSkip > 0;
+  const serverRangeStart = rawItems.length > 0 ? serverSkip + 1 : 0;
+  const serverRangeEnd = serverSkip + rawItems.length;
+  const canPrevServerBatch = serverSkip > 0;
+  const canNextServerBatch = serverSkip + rawItems.length < totalServerPointages;
+  const allItems = rawItems.filter(
     (pt) => !employeeSelf || (employeeSelfId && String(pt.employe_id) === String(employeeSelfId))
   );
 
@@ -408,7 +422,7 @@ export default function PointagesScreen({ defaultMethode = '' }) {
             }}
           >
             <Printer size={15} color={colors.primary} />
-            <span>Imprimer</span>
+            <span>{t('common.print')}</span>
           </button>
         </div>
 
@@ -439,14 +453,14 @@ export default function PointagesScreen({ defaultMethode = '' }) {
               }}
             >
               <RotateCcw size={14} />
-              <span>Réinitialiser (Tests)</span>
+              <span>{t('pointages.resetTestBtn')}</span>
             </button>
           )}
           <button
             type="button"
             className="icon-btn"
             onClick={() => pointages.refetch()}
-            title="Actualiser"
+            title={t('common.refresh')}
           >
             <RefreshCw
               size={18}
@@ -459,7 +473,7 @@ export default function PointagesScreen({ defaultMethode = '' }) {
       {/* Filtres */}
       <input
         className="input"
-        placeholder="Rechercher un employé, une pointeuse..."
+        placeholder={t('pointages.searchPlaceholder')}
         value={search}
         onChange={(e) => {
           setSearch(e.target.value);
@@ -491,10 +505,10 @@ export default function PointagesScreen({ defaultMethode = '' }) {
       {!defaultMethode && (
         <div style={{ display: 'flex', gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
           {[
-            ['', 'Toutes méthodes'],
-            ['biometrie', 'Biométrie'],
-            ['qrcode', 'QR Code'],
-            ['rfid', 'RFID'],
+            ['', t('pointages.allMethods')],
+            ['biometrie', t('pointages.biometrie')],
+            ['qrcode', t('pointages.qrcode')],
+            ['rfid', t('pointages.rfid')],
           ].map(([k, lbl]) => (
             <button
               key={k || 'all-meth'}
@@ -522,11 +536,11 @@ export default function PointagesScreen({ defaultMethode = '' }) {
 
       <div style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>
         {[
-          ['', 'Tous'],
-          ['accepte', 'Acceptés'],
-          ['rejets', 'Rejets & Inconnus'],
-          ['refuse', 'Refusés'],
-          ['inconnu', 'Inconnus'],
+          ['', t('pointages.all')],
+          ['accepte', t('pointages.accepted')],
+          ['rejets', t('pointages.rejectionsAndUnknown')],
+          ['refuse', t('pointages.refused')],
+          ['inconnu', t('pointages.unknown')],
         ].map(([k, lbl]) => (
           <button
             key={k || 'all'}
@@ -569,15 +583,82 @@ export default function PointagesScreen({ defaultMethode = '' }) {
             cursor: 'pointer',
           }}
         >
-          Retards uniquement ({retardsCount})
+          {t('pointages.lateOnly')} ({retardsCount})
         </button>
         <span style={{ fontSize: 13, color: colors.textMuted }}>
-          {filtered.length} pointage(s)
+          {filtered.length}
         </span>
       </div>
 
+      {hasServerPagination && (
+        <div
+          style={{
+            padding: '8px 12px',
+            borderRadius: 8,
+            backgroundColor: colors.accentSurface,
+            border: `1px solid ${colors.border}`,
+            color: colors.text,
+            fontSize: 12,
+            marginBottom: 10,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+          }}
+        >
+          <span>
+            {t('pointages.serverBatch')} <strong>{serverRangeStart}–{serverRangeEnd}</strong> / <strong>{totalServerPointages}</strong>
+          </span>
+          <div style={{ display: 'inline-flex', gap: 6 }}>
+            <button
+              type="button"
+              disabled={!canPrevServerBatch || pointages.isFetching}
+              onClick={() => {
+                setServerSkip((s) => Math.max(0, s - serverLimit));
+                setPage(1);
+              }}
+              style={{
+                padding: '4px 10px',
+                borderRadius: 6,
+                border: `1px solid ${colors.border}`,
+                backgroundColor: colors.card,
+                color: colors.text,
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: !canPrevServerBatch ? 'not-allowed' : 'pointer',
+                opacity: !canPrevServerBatch ? 0.45 : 1,
+              }}
+            >
+              {t('pointages.batchPrev')}
+            </button>
+            <button
+              type="button"
+              disabled={!canNextServerBatch || pointages.isFetching}
+              onClick={() => {
+                setServerSkip((s) => s + serverLimit);
+                setPage(1);
+              }}
+              style={{
+                padding: '4px 10px',
+                borderRadius: 6,
+                border: `1px solid ${colors.border}`,
+                backgroundColor: colors.card,
+                color: colors.text,
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: !canNextServerBatch ? 'not-allowed' : 'pointer',
+                opacity: !canNextServerBatch ? 0.45 : 1,
+              }}
+            >
+              {t('pointages.batchNext')}
+            </button>
+          </div>
+        </div>
+      )}
+
       {visible.length === 0 ? (
-        <EmptyState message="Aucun pointage enregistré pour ces critères" />
+        <EmptyState message={t('pointages.noScans')} />
       ) : (
         visible.map((pt, idx) => {
           const { date, time } = formatDateTime(pt.date || pt.date_heure || pt.horodatage || pt.cree_le);

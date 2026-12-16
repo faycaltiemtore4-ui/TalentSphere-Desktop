@@ -57,7 +57,7 @@ function formatScanTime(raw) {
 }
 
 export default function SuperAdminDashboard({ onNavigateSpace, onInstallTerminal }) {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
 
   const { user } = useAuth();
   const { selectedEntId, selectEntreprise } = useScope();
@@ -104,13 +104,13 @@ export default function SuperAdminDashboard({ onNavigateSpace, onInstallTerminal
       }
     },
     retry: false,
-    refetchInterval: 60000,
+    refetchInterval: 120000,
   });
 
   const pointeusesQuery = useQuery({
     queryKey: ['dashboard-pointeuses'],
     queryFn: () => pointeusesApi.list().catch(() => []),
-    refetchInterval: 30000,
+    refetchInterval: 120000,
   });
 
   const todayPointagesQuery = useQuery({
@@ -120,14 +120,14 @@ export default function SuperAdminDashboard({ onNavigateSpace, onInstallTerminal
         const res = await pointagesApi.list({
           entreprise_id: activeEntId || undefined,
           date: todayStr,
-          limit: 200,
+          limit: 500,
         });
         return res?.items || [];
       } catch {
         return [];
       }
     },
-    refetchInterval: 30000,
+    refetchInterval: 120000,
   });
 
   const employesLookupQuery = useQuery({
@@ -149,7 +149,7 @@ export default function SuperAdminDashboard({ onNavigateSpace, onInstallTerminal
       }
     },
     retry: false,
-    refetchInterval: 60000,
+    refetchInterval: 120000,
   });
 
   const activityLogs = useQuery({
@@ -731,4 +731,3 @@ const makeSForTheme = () => StyleSheet.create({
   logText: { color: colors.text, fontWeight: '500', fontSize: 13, flexShrink: 1 },
   logDate: { color: colors.textMuted, fontSize: 11 },
 });
-let s = makeSForTheme();

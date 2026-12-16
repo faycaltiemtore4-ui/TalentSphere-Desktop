@@ -5,7 +5,7 @@ import { radius } from '../../theme/spacing';
 import { useThemeStyles } from '../../theme/useThemeStyles';
 
 export default function Button({ title, onPress, variant = 'primary', loading, disabled, style }) {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
   const backgroundColor = variant === 'danger'
     ? colors.danger
     : variant === 'secondary'
@@ -27,4 +27,3 @@ const makeSForTheme = () => StyleSheet.create({
   btn: { padding: 14, borderRadius: radius.md, alignItems: 'center' },
   text: { color: '#fff', fontWeight: '600' },
 });
-let s = makeSForTheme();

@@ -3,6 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { authApi } from '../features/auth/api';
 import { secureStore } from '../services/storage/secureStore';
 import client, { setAuthToken, registerLogoutHandler } from '../services/http/client';
+import { clearSessionEmployeeCredentials } from '../utils/employeeAccount';
 
 export const AuthContext = createContext(null);
 
@@ -114,7 +115,7 @@ async function enrichModulesIfMissing(profile) {
 
   const devices = checks[2].status === 'fulfilled' && Array.isArray(checks[2].value) ? checks[2].value : [];
   for (const dev of devices) {
-    const code = normalizeModuleCode(dev?.type_appareil || dev?.module);
+    const code = normalizeModuleCode(dev?.device_type || dev?.type_appareil || dev?.module);
     if (code) found.add(code);
   }
 
@@ -140,6 +141,7 @@ export function AuthProvider({ children }) {
       try { await authApi.logout(); } catch (e) { /* on déconnecte quand même */ }
     }
     setAuthToken(null);
+    await clearSessionEmployeeCredentials();
     await secureStore.clear();
     setState({ ...EMPTY, isLoading: false });
   }, [state.user?.id]);
@@ -191,6 +193,7 @@ export function AuthProvider({ children }) {
   }, [logout]);
 
   const login = useCallback(async (email, password) => {
+    await clearSessionEmployeeCredentials();
     const { token } = await authApi.login(email, password);
     setAuthToken(token);
     await secureStore.setToken(token);

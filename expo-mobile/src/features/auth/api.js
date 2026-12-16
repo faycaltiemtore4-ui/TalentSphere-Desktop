@@ -14,4 +14,18 @@ export const authApi = {
   },
 
   logout: () => client.post('/api/auth/logout'),
+
+  forgotPassword: async (email) => {
+    const { data } = await client.post('/api/auth/forgot-password', { email });
+    return data;
+  },
+
+  resetPassword: async (email, code, newPassword) => {
+    const { data } = await client.post('/api/auth/reset-password', {
+      email,
+      code,
+      new_password: newPassword,
+    });
+    return data;
+  },
 };

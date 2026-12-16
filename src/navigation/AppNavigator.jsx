@@ -35,6 +35,7 @@ import LiveActivityMonitor from '../components/LiveActivityMonitor';
 import PWAInstallButton from '../components/PWAInstallButton';
 import { reopenRoleGuide } from '../utils/onboardingStorage';
 import { isMobilePhoneDevice } from '../utils/platform';
+import { useI18n } from '../context/I18nContext';
 
 import DashboardScreen from '../features/dashboard/screens/DashboardScreen';
 import EntreprisesScreen from '../screens/EntreprisesScreen';
@@ -78,6 +79,7 @@ const ICON_MAP = {
 export default function AppNavigator() {
   const ctx = useAuth();
   const { user } = ctx;
+  const { lang, setLang, t } = useI18n();
   const canUsePhoneQrClockIn = isMobilePhoneDevice();
 
   const spaces = useMemo(() => {
@@ -89,78 +91,79 @@ export default function AppNavigator() {
 
     const moduleSpaces = MODULE_REGISTRY.map((mod) => ({
       key: `mod_${mod.code}`,
-      group: 'Modules de pointage',
-      title: mod.label,
-      shortTitle: mod.shortLabel,
-      subtitle: mod.description,
+      group: t('nav.groups.modules'),
+      title: t(`nav.spaces.mod_${mod.code}.title`, mod.label),
+      shortTitle: t(`nav.spaces.mod_${mod.code}.shortTitle`, mod.shortLabel),
+      subtitle: t(`nav.spaces.mod_${mod.code}.subtitle`, mod.description),
       Icon: mod.code === 'qrcode' ? QrCode : mod.code === 'rfid' ? CreditCard : Cpu,
       rule: modRuleByCode[mod.code],
-      tabs: mod.tabs.map((t) => {
-        if (mod.code === 'biometrie' && t.key === 'enrolements') {
+      tabs: mod.tabs.map((tab) => {
+        const translatedTab = { ...tab, label: t(`nav.tabs.${tab.key}`, tab.label) };
+        if (mod.code === 'biometrie' && tab.key === 'enrolements') {
           return {
-            ...t,
-            Icon: ICON_MAP[t.icon] || Fingerprint,
+            ...translatedTab,
+            Icon: ICON_MAP[tab.icon] || Fingerprint,
             rule: { permission: PERMISSIONS.GERER_EMPLOYES, niveau: NIVEAU.LECTURE },
           };
         }
-        if (mod.code === 'biometrie' && t.key === 'pointeuses') {
-          return { ...t, Icon: ICON_MAP[t.icon] || Cpu, rule: ACCESS.pointeuses };
+        if (mod.code === 'biometrie' && tab.key === 'pointeuses') {
+          return { ...translatedTab, Icon: ICON_MAP[tab.icon] || Cpu, rule: ACCESS.pointeuses };
         }
-        if (mod.code === 'qrcode' && (t.key === 'sites_qr' || t.key === 'enrolement_mobile')) {
+        if (mod.code === 'qrcode' && (tab.key === 'sites_qr' || tab.key === 'enrolement_mobile')) {
           return {
-            ...t,
-            Icon: ICON_MAP[t.icon] || (t.key === 'sites_qr' ? QrCode : Smartphone),
+            ...translatedTab,
+            Icon: ICON_MAP[tab.icon] || (tab.key === 'sites_qr' ? QrCode : Smartphone),
             rule: { roles: [ROLES.SUPERADMIN, ROLES.ADMIN, ROLES.RH, ROLES.TECHNICIEN] },
           };
         }
-        if (mod.code === 'rfid' && t.key === 'lecteurs') {
-          return { ...t, Icon: ICON_MAP[t.icon] || Radio, rule: ACCESS.pointeuses };
+        if (mod.code === 'rfid' && tab.key === 'lecteurs') {
+          return { ...translatedTab, Icon: ICON_MAP[tab.icon] || Radio, rule: ACCESS.pointeuses };
         }
-        if (mod.code === 'rfid' && t.key === 'badges') {
+        if (mod.code === 'rfid' && tab.key === 'badges') {
           return {
-            ...t,
-            Icon: ICON_MAP[t.icon] || IdCard,
+            ...translatedTab,
+            Icon: ICON_MAP[tab.icon] || IdCard,
             rule: { permission: PERMISSIONS.GERER_EMPLOYES, niveau: NIVEAU.LECTURE },
           };
         }
-        if (t.key === 'pointages') {
-          return { ...t, Icon: ICON_MAP[t.icon] || Clock, rule: ACCESS.pointages };
+        if (tab.key === 'pointages') {
+          return { ...translatedTab, Icon: ICON_MAP[tab.icon] || Clock, rule: ACCESS.pointages };
         }
-        return { ...t, Icon: ICON_MAP[t.icon] || Smartphone, rule: null };
+        return { ...translatedTab, Icon: ICON_MAP[tab.icon] || Smartphone, rule: null };
       }),
     }));
 
     return [
       {
         key: 'accueil',
-        group: 'Tableau de bord',
-        title: 'Accueil',
-        shortTitle: 'Accueil',
-        subtitle: 'Vue consolidée et raccourcis',
+        group: t('nav.groups.dashboard'),
+        title: t('nav.spaces.accueil.title'),
+        shortTitle: t('nav.spaces.accueil.shortTitle'),
+        subtitle: t('nav.spaces.accueil.subtitle'),
         Icon: Home,
         rule: null,
         tabs: [],
       },
       {
         key: 'organisation',
-        group: 'Organisation (Cœur RH)',
-        title: 'Organisation',
-        shortTitle: 'Organisation',
-        subtitle: 'Entreprises, sites GPS, départements, employés & horaires',
+        group: t('nav.groups.organisation'),
+        title: t('nav.spaces.organisation.title'),
+        shortTitle: t('nav.spaces.organisation.shortTitle'),
+        subtitle: t('nav.spaces.organisation.subtitle'),
         Icon: Building2,
         rule: ACCESS.sectionOrganisation,
         tabs: [
-          { key: 'entreprises', label: 'Entreprises', Icon: Building2, rule: ACCESS.entreprises },
-          { key: 'sites', label: 'Sites & Dépts', Icon: MapPin, rule: ACCESS.sitesDepts },
+          { key: 'entreprises', label: t('nav.tabs.entreprises'), Icon: Building2, rule: ACCESS.entreprises },
+          { key: 'sites', label: t('nav.tabs.sites'), Icon: MapPin, rule: ACCESS.sitesDepts },
           {
             key: 'employes',
-            label: 'Employés',
+            label: t('nav.tabs.employes'),
             Icon: Users,
             rule: { permission: PERMISSIONS.GERER_EMPLOYES, niveau: NIVEAU.LECTURE },
           },
           {
             key: 'horaires',
-            label: 'Horaires',
+            label: t('nav.tabs.horaires'),
             Icon: CalendarClock,
             rule: {
               anyOf: [
@@ -174,44 +177,44 @@ export default function AppNavigator() {
       ...moduleSpaces,
       {
         key: 'presences',
-        group: 'Suivi RH',
-        title: 'Présences & Rapports',
-        shortTitle: 'Présences',
-        subtitle: 'Feuille consolidée (toutes méthodes) et exports PDF/CSV',
+        group: t('nav.groups.presences'),
+        title: t('nav.spaces.presences.title'),
+        shortTitle: t('nav.spaces.presences.shortTitle'),
+        subtitle: t('nav.spaces.presences.subtitle'),
         Icon: FileBarChart2,
         rule: ACCESS.sectionPresences,
         tabs: [
-          { key: 'presences', label: 'Présences jour', Icon: FileBarChart2, rule: ACCESS.sectionPresences },
-          { key: 'historique', label: 'Historique', Icon: Clock, rule: ACCESS.pointages },
+          { key: 'presences', label: t('nav.tabs.presences'), Icon: FileBarChart2, rule: ACCESS.sectionPresences },
+          { key: 'historique', label: t('nav.tabs.historique'), Icon: Clock, rule: ACCESS.pointages },
         ],
       },
       {
         key: 'admin',
-        group: 'Administration',
-        title: 'Administration',
-        shortTitle: 'Admin',
-        subtitle: 'Provisionnement matériel, licences, droits & alertes',
+        group: t('nav.groups.admin'),
+        title: t('nav.spaces.admin.title'),
+        shortTitle: t('nav.spaces.admin.shortTitle'),
+        subtitle: t('nav.spaces.admin.subtitle'),
         Icon: SlidersHorizontal,
         rule: ACCESS.sectionAdmin,
         tabs: [
-          { key: 'equipements', label: 'Équipements', Icon: Blocks, rule: ACCESS.equipements },
-          { key: 'utilisateurs', label: 'Utilisateurs', Icon: ShieldCheck, rule: ACCESS.menuUtilisateurs },
-          { key: 'modules', label: 'Modules', Icon: SlidersHorizontal, rule: ACCESS.menuModules },
-          { key: 'alertes', label: 'Alertes', Icon: Bell, rule: null },
+          { key: 'equipements', label: t('nav.tabs.equipements'), Icon: Blocks, rule: ACCESS.equipements },
+          { key: 'utilisateurs', label: t('nav.tabs.utilisateurs'), Icon: ShieldCheck, rule: ACCESS.menuUtilisateurs },
+          { key: 'modules', label: t('nav.tabs.modules'), Icon: SlidersHorizontal, rule: ACCESS.menuModules },
+          { key: 'alertes', label: t('nav.tabs.alertes'), Icon: Bell, rule: null },
         ],
       },
       {
         key: 'compte',
-        group: 'Compte',
-        title: 'Mon compte',
-        shortTitle: 'Compte',
-        subtitle: 'Profil, sécurité & déconnexion',
+        group: t('nav.groups.account'),
+        title: t('nav.spaces.compte.title'),
+        shortTitle: t('nav.spaces.compte.shortTitle'),
+        subtitle: t('nav.spaces.compte.subtitle'),
         Icon: UserCircle2,
         rule: null,
         tabs: [],
       },
     ];
-  }, []);
+  }, [t]);
 
   const isEmployee = user?.role === ROLES.EMPLOYE;
   const hasExplicitQr = isAllowed(ACCESS.moduleQrcode, ctx);
@@ -231,22 +234,22 @@ export default function AppNavigator() {
           ...s,
           ...(isEmployee && s.key === 'mod_qrcode'
             ? {
-                title: 'Pointer (QR Code)',
-                shortTitle: 'Pointer',
-                subtitle: 'Scanner le QR Code du site et enregistrer votre présence',
+                title: t('nav.spaces.mod_qrcode_emp.title'),
+                shortTitle: t('nav.spaces.mod_qrcode_emp.shortTitle'),
+                subtitle: t('nav.spaces.mod_qrcode_emp.subtitle'),
               }
             : {}),
-          visibleTabs: (s.tabs || []).filter((t) => {
-            if (!canUsePhoneQrClockIn && s.key === 'mod_qrcode' && t.key === 'pointer') {
+          visibleTabs: (s.tabs || []).filter((tab) => {
+            if (!canUsePhoneQrClockIn && s.key === 'mod_qrcode' && tab.key === 'pointer') {
               return false;
             }
             return isEmployee
-              ? (s.key !== 'presences' || ['presences', 'historique'].includes(t.key)) &&
-                  isAllowed(t.rule, ctx)
-              : isAllowed(t.rule, ctx);
+              ? (s.key !== 'presences' || ['presences', 'historique'].includes(tab.key)) &&
+                  isAllowed(tab.rule, ctx)
+              : isAllowed(tab.rule, ctx);
           }),
         })),
-    [spaces, ctx, isEmployee, allowEmployeeQrFallback, canUsePhoneQrClockIn]
+    [spaces, ctx, isEmployee, allowEmployeeQrFallback, canUsePhoneQrClockIn, t]
   );
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -325,34 +328,34 @@ export default function AppNavigator() {
   const getHeader = () => {
     if (headerNotifications) {
       return {
-        title: 'Notifications & Alertes',
+        title: t('nav.notificationsHeader'),
         canBack: true,
         onBack: () => setHeaderNotifications(false),
       };
     }
     if (currentSpaceKey === 'organisation' && currentTabKey === 'entreprises') {
       if (currentEntrepriseEntry.screen === 'EntrepriseDetail') {
-        return { title: 'Fiche entreprise', canBack: true, onBack: entreprisesNav.goBack };
+        return { title: t('nav.companySheet'), canBack: true, onBack: entreprisesNav.goBack };
       }
       if (currentEntrepriseEntry.screen === 'InstallationAssistant') {
-        return { title: "Assistant d'installation", canBack: true, onBack: entreprisesNav.goBack };
+        return { title: t('nav.installAssistant'), canBack: true, onBack: entreprisesNav.goBack };
       }
     }
     if (currentSpaceKey === 'mod_biometrie' && currentTabKey === 'pointeuses') {
       if (currentBioEntry.screen === 'InstallationAssistant') {
-        return { title: "Assistant d'installation", canBack: true, onBack: bioNav.goBack };
+        return { title: t('nav.installAssistant'), canBack: true, onBack: bioNav.goBack };
       }
     }
     if (currentSpaceKey === 'compte' && compteNotifications) {
       return {
-        title: 'Notifications & Alertes',
+        title: t('nav.notificationsHeader'),
         canBack: true,
         onBack: () => setCompteNotifications(false),
       };
     }
-    const activeTabObj = visibleTabs.find((t) => t.key === currentTabKey);
+    const activeTabObj = visibleTabs.find((tab) => tab.key === currentTabKey);
     return {
-      title: activeTabObj?.label || currentSpace?.title || 'Accueil',
+      title: activeTabObj?.label || currentSpace?.title || t('nav.spaces.accueil.title'),
       canBack: false,
     };
   };
@@ -486,8 +489,8 @@ export default function AppNavigator() {
             type="button"
             className="icon-btn"
             onClick={() => setMenuOpen((o) => !o)}
-            aria-label="Menu principal"
-            title="Ouvrir le menu"
+            aria-label={t('nav.openMenu')}
+            title={t('nav.openMenu')}
           >
             <Menu size={21} />
           </button>
@@ -496,7 +499,7 @@ export default function AppNavigator() {
               type="button"
               className="icon-btn"
               onClick={header.onBack}
-              aria-label="Retour"
+              aria-label={t('common.back')}
             >
               <ArrowLeft size={20} />
             </button>
@@ -505,13 +508,31 @@ export default function AppNavigator() {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <PWAInstallButton variant="compact" />
+          <button
+            type="button"
+            onClick={() => setLang(lang === 'fr' ? 'en' : 'fr')}
+            title={t('common.language')}
+            aria-label={t('common.language')}
+            style={{
+              border: '1px solid var(--ts-border)',
+              backgroundColor: 'var(--ts-surface-muted)',
+              color: 'var(--ts-text)',
+              borderRadius: 6,
+              padding: '3px 7px',
+              fontSize: 11,
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            {lang.toUpperCase()}
+          </button>
           {!isEmployee && (
             <button
               type="button"
               className="icon-btn"
               onClick={() => setHeaderNotifications((v) => !v)}
-              aria-label="Notifications"
-              title="Notifications & Alertes"
+              aria-label={t('nav.tabs.alertes')}
+              title={t('nav.notificationsHeader')}
               style={{
                 color: headerNotifications ? 'var(--ts-primary)' : undefined,
                 backgroundColor: headerNotifications ? 'var(--ts-accent-surface)' : undefined,
@@ -527,7 +548,7 @@ export default function AppNavigator() {
             style={{ border: 'none', cursor: 'pointer' }}
             onClick={() => setMenuOpen(true)}
           >
-            {currentSpace?.shortTitle || 'Menu'}
+            {currentSpace?.shortTitle || t('nav.menuLabel')}
           </button>
         </div>
       </header>
@@ -574,7 +595,7 @@ export default function AppNavigator() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
               <div>
                 <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--ts-text)' }}>
-                  Navigation TalentSphere
+                  {t('nav.drawerTitle')}
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--ts-text-muted)' }}>
                   {user?.email} • {ROLE_LABELS[user?.role] || user?.role}
@@ -584,7 +605,7 @@ export default function AppNavigator() {
                 type="button"
                 className="icon-btn"
                 onClick={() => setMenuOpen(false)}
-                aria-label="Fermer le menu"
+                aria-label={t('nav.closeMenu')}
               >
                 <X size={20} />
               </button>

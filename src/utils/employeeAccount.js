@@ -1,18 +1,24 @@
 const CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
 
+function secureRandomInt(maxExclusive) {
+  if (typeof globalThis !== 'undefined' && globalThis.crypto?.getRandomValues) {
+    const buf = new Uint32Array(1);
+    const limit = Math.floor(0x100000000 / maxExclusive) * maxExclusive;
+    let val = 0;
+    do {
+      globalThis.crypto.getRandomValues(buf);
+      val = buf[0];
+    } while (val >= limit);
+    return val % maxExclusive;
+  }
+  return Math.floor(Math.random() * maxExclusive);
+}
+
 export function generateTempPassword(length = 10) {
   let out = 'Ts';
   const targetLen = Math.max(8, length);
-  if (typeof globalThis !== 'undefined' && globalThis.crypto?.getRandomValues) {
-    const arr = new Uint32Array(targetLen - 2);
-    globalThis.crypto.getRandomValues(arr);
-    for (let i = 0; i < arr.length; i += 1) {
-      out += CHARS[arr[i] % CHARS.length];
-    }
-    return out;
-  }
   for (let i = 2; i < targetLen; i += 1) {
-    out += CHARS[Math.floor(Math.random() * CHARS.length)];
+    out += CHARS[secureRandomInt(CHARS.length)];
   }
   return out;
 }
@@ -56,7 +62,7 @@ export function resolveEmployeeLoginEmail({ email, telephone, matricule, nom, pr
     .replace(/[^a-z0-9]+/g, '.')
     .replace(/^\.|\.$/g, '');
   const base = nameSlug || 'employe';
-  const suffix = Math.floor(100 + Math.random() * 900);
+  const suffix = 100 + secureRandomInt(900);
   const alias = `${base}.${suffix}`;
   return {
     loginEmail: `${alias}@employe.local`,
@@ -68,17 +74,13 @@ export function resolveEmployeeLoginEmail({ email, telephone, matricule, nom, pr
 export function resolveLoginCandidates(rawIdentifier) {
   const trimmed = String(rawIdentifier || '').trim();
   if (!trimmed) return [];
-  if (trimmed.includes('@')) return [trimmed];
-  const phoneOrMat = trimmed.replace(/[^a-z0-9_-]/gi, '').toLowerCase();
-  const phoneOnly = trimmed.replace(/[^a-z0-9]/gi, '').toLowerCase();
-  const candidates = [trimmed];
-  if (phoneOnly && `${phoneOnly}@employe.local` !== trimmed) {
-    candidates.push(`${phoneOnly}@employe.local`);
-  }
-  if (phoneOrMat && phoneOrMat !== phoneOnly) {
-    candidates.push(`${phoneOrMat}@employe.local`);
-  }
-  return Array.from(new Set(candidates));
+  if (trimmed.includes('@')) return [trimmed.toLowerCase()];
+  const hasLetters = /[a-z]/i.test(trimmed);
+  const slug = hasLetters
+    ? trimmed.replace(/[^a-z0-9_-]/gi, '').toLowerCase()
+    : trimmed.replace(/[^a-z0-9]/gi, '').toLowerCase();
+  if (!slug) return [trimmed];
+  return [`${slug}@employe.local`];
 }
 
 export function getEmployeeLoginPreview(emp = {}) {
@@ -116,65 +118,72 @@ export function getEmployeeLoginPreview(emp = {}) {
   };
 }
 
-const EMP_CREDS_STORAGE_KEY = 'ts_emp_credentials_v1';
+const LEGACY_EMP_CREDS_STORAGE_KEY = 'ts_emp_credentials_v1';
 const LAST_LOGIN_STORAGE_KEY = 'ts_last_login_identifier_v1';
 
-export function getSavedEmployeeCredentials() {
-  if (typeof window === 'undefined' || !window.localStorage) return {};
-  try {
-    const raw = window.localStorage.getItem(EMP_CREDS_STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
+// Mémorisation uniquement en mémoire vive pour la session courante (jamais persisté en clair sur disque)
+let sessionCredentialsMap = {};
+
+function purgeLegacyLocalCreds() {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.removeItem(LEGACY_EMP_CREDS_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
   }
+}
+
+export function clearSessionEmployeeCredentials() {
+  sessionCredentialsMap = {};
+  purgeLegacyLocalCreds();
+}
+
+export function getSavedEmployeeCredentials() {
+  purgeLegacyLocalCreds();
+  return { ...sessionCredentialsMap };
 }
 
 export function saveEmployeeCredential(entry) {
-  if (typeof window === 'undefined' || !window.localStorage || !entry) return {};
-  const map = getSavedEmployeeCredentials();
+  purgeLegacyLocalCreds();
+  if (!entry) return getSavedEmployeeCredentials();
   const key = entry.employeId ? String(entry.employeId) : String(entry.email || '').toLowerCase();
-  if (!key) return map;
-  map[key] = {
-    employeId: entry.employeId ? String(entry.employeId) : map[key]?.employeId || null,
-    entrepriseId: entry.entrepriseId ? String(entry.entrepriseId) : map[key]?.entrepriseId || null,
-    fullName: entry.fullName || map[key]?.fullName || '',
-    email: entry.email || map[key]?.email || '',
-    shortAlias: entry.shortAlias ?? map[key]?.shortAlias ?? null,
-    password: entry.password || map[key]?.password || '',
-    updatedAt: new Date().toISOString(),
+  if (!key) return getSavedEmployeeCredentials();
+  sessionCredentialsMap = {
+    ...sessionCredentialsMap,
+    [key]: {
+      employeId: entry.employeId ? String(entry.employeId) : sessionCredentialsMap[key]?.employeId || null,
+      entrepriseId: entry.entrepriseId ? String(entry.entrepriseId) : sessionCredentialsMap[key]?.entrepriseId || null,
+      fullName: entry.fullName || sessionCredentialsMap[key]?.fullName || '',
+      email: entry.email || sessionCredentialsMap[key]?.email || '',
+      shortAlias: entry.shortAlias ?? sessionCredentialsMap[key]?.shortAlias ?? null,
+      password: entry.password || sessionCredentialsMap[key]?.password || '',
+      updatedAt: new Date().toISOString(),
+    },
   };
-  try {
-    window.localStorage.setItem(EMP_CREDS_STORAGE_KEY, JSON.stringify(map));
-  } catch {
-    // ignore quota errors
-  }
-  return map;
+  return getSavedEmployeeCredentials();
 }
 
 export function saveEmployeeCredentialsBatch(entries = []) {
-  if (typeof window === 'undefined' || !window.localStorage || !Array.isArray(entries)) return {};
-  const map = getSavedEmployeeCredentials();
+  purgeLegacyLocalCreds();
+  if (!Array.isArray(entries)) return getSavedEmployeeCredentials();
+  const next = { ...sessionCredentialsMap };
   for (const entry of entries) {
     if (!entry) continue;
     const key = entry.employeId ? String(entry.employeId) : String(entry.email || '').toLowerCase();
     if (!key) continue;
-    map[key] = {
-      employeId: entry.employeId ? String(entry.employeId) : map[key]?.employeId || null,
-      entrepriseId: entry.entrepriseId ? String(entry.entrepriseId) : map[key]?.entrepriseId || null,
-      fullName: entry.fullName || map[key]?.fullName || '',
-      email: entry.email || map[key]?.email || '',
-      shortAlias: entry.shortAlias ?? map[key]?.shortAlias ?? null,
-      password: entry.password || map[key]?.password || '',
+    next[key] = {
+      employeId: entry.employeId ? String(entry.employeId) : next[key]?.employeId || null,
+      entrepriseId: entry.entrepriseId ? String(entry.entrepriseId) : next[key]?.entrepriseId || null,
+      fullName: entry.fullName || next[key]?.fullName || '',
+      email: entry.email || next[key]?.email || '',
+      shortAlias: entry.shortAlias ?? next[key]?.shortAlias ?? null,
+      password: entry.password || next[key]?.password || '',
       updatedAt: new Date().toISOString(),
     };
   }
-  try {
-    window.localStorage.setItem(EMP_CREDS_STORAGE_KEY, JSON.stringify(map));
-  } catch {
-    // ignore quota errors
-  }
-  return map;
+  sessionCredentialsMap = next;
+  return getSavedEmployeeCredentials();
 }
 
 export function getLastLoginIdentifier() {
@@ -195,4 +204,3 @@ export function saveLastLoginIdentifier(identifier) {
     // ignore storage errors
   }
 }
-

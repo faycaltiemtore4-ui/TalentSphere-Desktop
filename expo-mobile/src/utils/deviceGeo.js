@@ -110,39 +110,56 @@ export function buildEmployeeEnrollQrPayload(emp, entrepriseId) {
 export function parseSiteQrPayload(raw) {
   const txt = String(raw || '').trim();
   if (txt.startsWith('TSQR|')) {
-    const [, entreprise_id, site_id] = txt.split('|');
-    return { entreprise_id: entreprise_id || null, site_id: site_id || null };
+    const [, entreprise_id, site_id, expStr, hmac] = txt.split('|');
+    const expSec = Number(expStr);
+    return {
+      entreprise_id: entreprise_id || null,
+      site_id: site_id || null,
+      signed: Boolean(hmac),
+      expires_at: Number.isFinite(expSec) && expSec > 0 ? new Date(expSec * 1000).toISOString() : null,
+      expired: Number.isFinite(expSec) && expSec > 0 ? Date.now() > expSec * 1000 : false,
+    };
   }
-  return { site_id: txt || null };
+  return { site_id: txt || null, signed: false, expires_at: null, expired: false };
 }
 
 export function parseQrPayload(raw) {
   const txt = String(raw || '').trim();
   if (txt.startsWith('TSEMP|')) {
-    const [, entreprise_id, employe_id, matricule] = txt.split('|');
+    const [, entreprise_id, employe_id, matricule, expStr, hmac] = txt.split('|');
+    const expSec = Number(expStr);
+    const expired = Number.isFinite(expSec) && expSec > 0 ? Date.now() > expSec * 1000 : false;
     return {
       kind: 'enroll',
       entreprise_id: entreprise_id || null,
       employe_id: employe_id || null,
       matricule: matricule || null,
-      valid: Boolean(employe_id),
+      signed: Boolean(hmac),
+      expires_at: Number.isFinite(expSec) && expSec > 0 ? new Date(expSec * 1000).toISOString() : null,
+      expired,
+      valid: Boolean(employe_id) && !expired,
       raw: txt,
     };
   }
   if (txt.startsWith('TSQR|')) {
-    const [, entreprise_id, site_id] = txt.split('|');
+    const [, entreprise_id, site_id, expStr, hmac] = txt.split('|');
+    const expSec = Number(expStr);
+    const expired = Number.isFinite(expSec) && expSec > 0 ? Date.now() > expSec * 1000 : false;
     return {
       kind: 'clock',
       entreprise_id: entreprise_id || null,
       site_id: site_id || null,
-      valid: Boolean(site_id),
+      signed: Boolean(hmac),
+      expires_at: Number.isFinite(expSec) && expSec > 0 ? new Date(expSec * 1000).toISOString() : null,
+      expired,
+      valid: Boolean(site_id) && !expired,
       raw: txt,
     };
   }
   if (/^\d+$/.test(txt)) {
-    return { kind: 'clock', entreprise_id: null, site_id: txt, valid: true, raw: txt };
+    return { kind: 'clock', entreprise_id: null, site_id: txt, signed: false, expires_at: null, expired: false, valid: true, raw: txt };
   }
-  return { kind: 'unknown', entreprise_id: null, site_id: null, valid: false, raw: txt };
+  return { kind: 'unknown', entreprise_id: null, site_id: null, signed: false, expires_at: null, expired: false, valid: false, raw: txt };
 }
 
 const ENROLLED_EMP_KEY = 'talentsphere_enrolled_emp';
@@ -170,6 +187,21 @@ export async function saveEnrolledMobileInfo(info) {
 
 const QR_OFFLINE_QUEUE_KEY = 'talentsphere_qr_offline_queue';
 
+export function generateClockEventId() {
+  if (typeof globalThis !== 'undefined' && typeof globalThis.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID();
+  }
+  if (typeof globalThis !== 'undefined' && typeof globalThis.crypto?.getRandomValues === 'function') {
+    const buf = new Uint8Array(16);
+    globalThis.crypto.getRandomValues(buf);
+    buf[6] = (buf[6] & 0x0f) | 0x40;
+    buf[8] = (buf[8] & 0x3f) | 0x80;
+    const hex = Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+  return `evt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export async function getOfflineClockQueue() {
   try {
     const raw = await AsyncStorage.getItem(QR_OFFLINE_QUEUE_KEY);
@@ -186,13 +218,20 @@ export async function enqueueOfflineClock(entry) {
     const id =
       entry?.id ||
       `QRQ-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const payload = entry?.payload || {};
+    const queuedAt = entry?.queued_at || payload.horodatage || new Date().toISOString();
     const next = [
       ...current.slice(-49),
       {
         id,
-        queued_at: entry?.queued_at || new Date().toISOString(),
+        queued_at: queuedAt,
         site_nom: entry?.site_nom || 'Site',
-        payload: entry?.payload || {},
+        payload: {
+          ...payload,
+          event_id: payload.event_id || generateClockEventId(),
+          offline: true,
+          horodatage: payload.horodatage || queuedAt,
+        },
       },
     ];
     await AsyncStorage.setItem(QR_OFFLINE_QUEUE_KEY, JSON.stringify(next));

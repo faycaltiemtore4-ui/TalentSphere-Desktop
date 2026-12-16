@@ -17,7 +17,7 @@ export default function ModuleScopeBar({
   accentColor = colors.primary,
   style,
 }) {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
 
   const { selectedSiteId, selectedDeptId, selectEntreprise, selectSite, selectDept } = useScope();
   const { siteIds, isRestrictedToSites } = useAuthScope();
@@ -164,4 +164,3 @@ const makeSForTheme = () => StyleSheet.create({
   chipText: { fontSize: 12, fontWeight: '600', color: colors.text },
   chipTextActive: { color: '#fff' },
 });
-let s = makeSForTheme();

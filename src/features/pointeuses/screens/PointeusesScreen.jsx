@@ -15,12 +15,16 @@ import {
   Fingerprint,
   Copy,
   ClipboardCheck,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { pointeusesApi } from '../api';
 import { employesApi } from '../../employes/api';
 import { useEntreprisesWithModules } from '../../entreprises/hooks';
 import { useAuth } from '../../../hooks/useAuth';
+import { usePermission } from '../../../hooks/usePermission';
 import { ROLES } from '../../../config/roles';
+import { PERMISSIONS, NIVEAU } from '../../../config/permissions';
 import client from '../../../services/http/client';
 import Can from '../../../components/Can';
 import { ACCESS } from '../../../config/access';
@@ -41,15 +45,18 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
   const qc = useQueryClient();
   const { user } = useAuth();
   const isSuperAdmin = user?.role === ROLES.SUPERADMIN;
+  const hasWritePointeuses = usePermission(PERMISSIONS.GERER_POINTEUSES, NIVEAU.ECRITURE);
+  const canWritePointeuses = isSuperAdmin || hasWritePointeuses;
   const canSignPv = isSuperAdmin || user?.role === ROLES.TECHNICIEN;
   const isRfidMode = moduleFilter === 'rfid';
   const isRfidDevice = (dev) =>
-    isRfidMode || String(dev?.type_appareil || '').toLowerCase() === 'rfid';
+    isRfidMode || String(dev?.device_type || dev?.type_appareil || '').toLowerCase() === 'rfid';
   const { selectedSiteId, selectedDeptId } = useScope();
   const { siteIds, isRestrictedToSites } = useAuthScope();
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState(null);
+  const [revealedPairingIds, setRevealedPairingIds] = useState({});
   const [renameVal, setRenameVal] = useState('');
   const [moveEntrepriseId, setMoveEntrepriseId] = useState('');
   const [moveSiteId, setMoveSiteId] = useState('');
@@ -132,7 +139,7 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
   const terminalEmpreintes = useQuery({
     queryKey: ['pointeuse-empreintes', selected?.id],
     queryFn: () => pointeusesApi.empreintes(selected.id),
-    enabled: Boolean(selected?.id && isSuperAdmin && !isRfidDevice(selected)),
+    enabled: Boolean(selected?.id && canWritePointeuses && !isRfidDevice(selected)),
     retry: false,
   });
 
@@ -312,7 +319,7 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
 
   const list = rawList.filter((p) => {
     if (moduleFilter) {
-      const pMod = normalizeModuleCode(p.type_appareil || 'biometrie') || 'biometrie';
+      const pMod = normalizeModuleCode(p.device_type || p.type_appareil || 'biometrie') || 'biometrie';
       if (pMod !== moduleFilter) return false;
       if (!entreprises.isModulesLoading && p.entreprise_id && !subscribedEntIds.has(String(p.entreprise_id))) {
         return false;
@@ -534,7 +541,9 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
                   </div>
                   <div style={{ fontSize: 13, color: accent, fontWeight: 600, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
                     {p.serial || p.code_bios || (devIsRfid ? 'RFID-XXXXXX' : 'BIOS-XXXXXX')}
-                    {p.pairing_code ? ` • Appairage ${p.pairing_code}` : ''}
+                    {p.pairing_code
+                      ? ` • Appairage ${revealedPairingIds[String(p.id)] ? p.pairing_code : '••••••'}`
+                      : ''}
                     {p.bios_statut ? ` • ${devIsRfid ? 'Statut' : 'BIOS'} ${p.bios_statut}` : ''}
                   </div>
                   {(p.entreprise_nom || p.site_nom || p.departement_nom) && (
@@ -631,33 +640,63 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
                   </button>
                 )}
               </div>
-              {selected.pairing_code && (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
-                  <span style={{ color: colors.violet, fontWeight: 600 }}>
-                    Code d&apos;appairage : {selected.pairing_code}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => copyCode(selected.pairing_code, "Code d'appairage")}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 4,
-                      border: `1px solid ${colors.border}`,
-                      backgroundColor: colors.surfaceMuted,
-                      borderRadius: 6,
-                      padding: '2px 8px',
-                      fontSize: 11,
-                      fontWeight: 600,
-                      color: colors.violet,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <Copy size={11} />
-                    <span>Copier</span>
-                  </button>
-                </div>
-              )}
+              {selected.pairing_code && (() => {
+                const isRevealed = Boolean(revealedPairingIds[String(selected.id)]);
+                return (
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
+                    <span style={{ color: colors.violet, fontWeight: 600 }}>
+                      Code d&apos;appairage : {isRevealed ? selected.pairing_code : '••••••'}
+                    </span>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRevealedPairingIds((prev) => ({
+                            ...prev,
+                            [String(selected.id)]: !prev[String(selected.id)],
+                          }))
+                        }
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          border: `1px solid ${colors.border}`,
+                          backgroundColor: colors.surfaceMuted,
+                          borderRadius: 6,
+                          padding: '2px 8px',
+                          fontSize: 11,
+                          fontWeight: 600,
+                          color: colors.text,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {isRevealed ? <EyeOff size={11} /> : <Eye size={11} />}
+                        <span>{isRevealed ? 'Masquer' : 'Révéler'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => copyCode(selected.pairing_code, "Code d'appairage")}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          border: `1px solid ${colors.border}`,
+                          backgroundColor: colors.surfaceMuted,
+                          borderRadius: 6,
+                          padding: '2px 8px',
+                          fontSize: 11,
+                          fontWeight: 600,
+                          color: colors.violet,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <Copy size={11} />
+                        <span>Copier</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
               <div style={{ color: colors.textMuted }}>
                 Broker EMQX : {mqttHealth.data?.mqtt ? 'Connecté' : 'Dégradé / Hors ligne'}
               </div>
@@ -683,148 +722,149 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
               )}
             </div>
 
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
-              {selectedIsRfid ? 'Renommer le lecteur RFID' : 'Renommer la pointeuse'}
-            </label>
-            <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
-              <input
-                className="input"
-                value={renameVal}
-                onChange={(e) => setRenameVal(e.target.value)}
-                style={{ marginBottom: 0, flex: 1 }}
-              />
-              <button
-                type="button"
-                className="btn"
-                style={{ width: 'auto', padding: '0 14px', backgroundColor: colors.primary }}
-                disabled={updateMutation.isPending}
-                onClick={() =>
-                  updateMutation.mutate({ id: selected.id, payload: { nom: renameVal.trim() } })
-                }
-              >
-                OK
-              </button>
-            </div>
-
-            <button
-              type="button"
-              className="btn"
-              style={{
-                backgroundColor:
-                  selected.en_maintenance || selected.statut === 'maintenance' || selected.mode === 'maintenance'
-                    ? colors.success
-                    : colors.warning,
-                marginBottom: 14,
-              }}
-              disabled={updateMutation.isPending}
-              onClick={() => {
-                const nextMaint = !(
-                  selected.en_maintenance ||
-                  selected.statut === 'maintenance' ||
-                  selected.mode === 'maintenance'
-                );
-                updateMutation.mutate({
-                  id: selected.id,
-                  payload: {
-                    en_maintenance: nextMaint,
-                    mode: nextMaint ? 'maintenance' : 'normal',
-                    statut: nextMaint ? 'maintenance' : 'actif',
-                  },
-                });
-              }}
-            >
-              <Wrench size={16} />
-              <span>
-                {selected.en_maintenance || selected.statut === 'maintenance' || selected.mode === 'maintenance'
-                  ? 'Désactiver le mode maintenance'
-                  : 'Activer le mode maintenance'}
-              </span>
-            </button>
-
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
-              Déplacer vers un autre site / département
-            </label>
-            <SearchableEnterpriseSelect
-              entreprises={allEnts}
-              value={moveEntrepriseId}
-              allowAll={false}
-              placeholder="Choisir une entreprise..."
-              onChange={(val) => {
-                setMoveEntrepriseId(val);
-                setMoveSiteId('');
-                setMoveDeptId('');
-              }}
-              style={{ marginBottom: 8 }}
-            />
-
-            {moveEntrepriseId && (
-              <select
-                className="input"
-                value={moveSiteId}
-                onChange={(e) => {
-                  setMoveSiteId(e.target.value);
-                  setMoveDeptId('');
-                }}
-                style={{ marginBottom: 8 }}
-              >
-                <option value="">Choisir un site *</option>
-                {(moveSites.data || []).map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.nom}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            {moveSiteId && (
-              <select
-                className="input"
-                value={moveDeptId}
-                onChange={(e) => setMoveDeptId(e.target.value)}
-                style={{ marginBottom: 8 }}
-              >
-                <option value="">Département (facultatif — site entier)</option>
-                {(moveDepts.data || []).map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.nom}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            {moveSiteId && (
-              <button
-                type="button"
-                className="btn"
-                style={{ backgroundColor: colors.primary, marginBottom: 8 }}
-                disabled={updateMutation.isPending}
-                onClick={() =>
-                  updateMutation.mutate({
-                    id: selected.id,
-                    payload: {
-                      ...(moveEntrepriseId ? { entreprise_id: moveEntrepriseId } : {}),
-                      site_id: moveSiteId,
-                      departement_id: moveDeptId || null,
-                    },
-                  })
-                }
-              >
-                {selectedIsRfid ? 'Déplacer le lecteur' : 'Déplacer la pointeuse'}
-              </button>
-            )}
-
-            {isSuperAdmin && (
-              <div
-                style={{
-                  marginTop: 14,
-                  paddingTop: 14,
-                  borderTop: `1px solid ${colors.border}`,
-                }}
-              >
-                <div style={{ fontSize: 13, fontWeight: 700, color: colors.primary, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Radio size={15} />
-                  <span>SAV & Commandes à distance (Super Admin)</span>
+            {canWritePointeuses && (
+              <>
+                <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+                  {selectedIsRfid ? 'Renommer le lecteur RFID' : 'Renommer la pointeuse'}
+                </label>
+                <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+                  <input
+                    className="input"
+                    value={renameVal}
+                    onChange={(e) => setRenameVal(e.target.value)}
+                    style={{ marginBottom: 0, flex: 1 }}
+                  />
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ width: 'auto', padding: '0 14px', backgroundColor: colors.primary }}
+                    disabled={updateMutation.isPending}
+                    onClick={() =>
+                      updateMutation.mutate({ id: selected.id, payload: { nom: renameVal.trim() } })
+                    }
+                  >
+                    OK
+                  </button>
                 </div>
+
+                <button
+                  type="button"
+                  className="btn"
+                  style={{
+                    backgroundColor:
+                      selected.en_maintenance || selected.statut === 'maintenance' || selected.mode === 'maintenance'
+                        ? colors.success
+                        : colors.warning,
+                    marginBottom: 14,
+                  }}
+                  disabled={updateMutation.isPending}
+                  onClick={() => {
+                    const nextMaint = !(
+                      selected.en_maintenance ||
+                      selected.statut === 'maintenance' ||
+                      selected.mode === 'maintenance'
+                    );
+                    updateMutation.mutate({
+                      id: selected.id,
+                      payload: {
+                        en_maintenance: nextMaint,
+                        mode: nextMaint ? 'maintenance' : 'normal',
+                        ...(nextMaint ? {} : { statut: 'actif' }),
+                      },
+                    });
+                  }}
+                >
+                  <Wrench size={16} />
+                  <span>
+                    {selected.en_maintenance || selected.statut === 'maintenance' || selected.mode === 'maintenance'
+                      ? 'Désactiver le mode maintenance'
+                      : 'Activer le mode maintenance'}
+                  </span>
+                </button>
+
+                <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+                  Déplacer vers un autre site / département
+                </label>
+                <SearchableEnterpriseSelect
+                  entreprises={allEnts}
+                  value={moveEntrepriseId}
+                  allowAll={false}
+                  placeholder="Choisir une entreprise..."
+                  onChange={(val) => {
+                    setMoveEntrepriseId(val);
+                    setMoveSiteId('');
+                    setMoveDeptId('');
+                  }}
+                  style={{ marginBottom: 8 }}
+                />
+
+                {moveEntrepriseId && (
+                  <select
+                    className="input"
+                    value={moveSiteId}
+                    onChange={(e) => {
+                      setMoveSiteId(e.target.value);
+                      setMoveDeptId('');
+                    }}
+                    style={{ marginBottom: 8 }}
+                  >
+                    <option value="">Choisir un site *</option>
+                    {(moveSites.data || []).map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.nom}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {moveSiteId && (
+                  <select
+                    className="input"
+                    value={moveDeptId}
+                    onChange={(e) => setMoveDeptId(e.target.value)}
+                    style={{ marginBottom: 8 }}
+                  >
+                    <option value="">Département (facultatif — site entier)</option>
+                    {(moveDepts.data || []).map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.nom}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {moveSiteId && (
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ backgroundColor: colors.primary, marginBottom: 8 }}
+                    disabled={updateMutation.isPending}
+                    onClick={() =>
+                      updateMutation.mutate({
+                        id: selected.id,
+                        payload: {
+                          ...(moveEntrepriseId ? { entreprise_id: moveEntrepriseId } : {}),
+                          site_id: moveSiteId,
+                          departement_id: moveDeptId || null,
+                        },
+                      })
+                    }
+                  >
+                    {selectedIsRfid ? 'Déplacer le lecteur' : 'Déplacer la pointeuse'}
+                  </button>
+                )}
+
+                <div
+                  style={{
+                    marginTop: 14,
+                    paddingTop: 14,
+                    borderTop: `1px solid ${colors.border}`,
+                  }}
+                >
+                  <div style={{ fontSize: 13, fontWeight: 700, color: colors.primary, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Radio size={15} />
+                    <span>SAV & Commandes à distance</span>
+                  </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginBottom: 12 }}>
                   <button
                     type="button"
@@ -1074,8 +1114,8 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
                       <AlertTriangle size={14} />
                       <span>
                         {selectedIsRfid
-                          ? 'Supprimer / révoquer définitivement ce lecteur RFID ?'
-                          : 'Supprimer / révoquer définitivement cette pointeuse ?'}
+                          ? 'Archiver / désactiver ce lecteur RFID ?'
+                          : 'Archiver / désactiver cette pointeuse ?'}
                       </span>
                     </div>
                     <div style={{ display: 'flex', gap: 6 }}>
@@ -1085,7 +1125,7 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
                         onClick={() => deletePointeuseMutation.mutate(selected.id)}
                         style={{ flex: 1, padding: 8, borderRadius: 6, border: 'none', backgroundColor: colors.danger, color: '#fff', fontWeight: 700, fontSize: 12, cursor: 'pointer' }}
                       >
-                        Supprimer
+                        Archiver
                       </button>
                       <button
                         type="button"
@@ -1130,11 +1170,12 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
                         cursor: 'pointer',
                       }}
                     >
-                      Révoquer / Supprimer
+                      Révoquer / Archiver
                     </button>
                   </div>
                 )}
               </div>
+              </>
             )}
 
             <button
