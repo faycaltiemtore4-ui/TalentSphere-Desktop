@@ -145,11 +145,7 @@ function findMatchingHoraire(list = [], siteId, deptId, deptNom = '') {
   return { horaire: null, reason: '' };
 }
 
-<<<<<<< HEAD
 export default function EmployesScreen({ sectionMode = 'all', onNavigateAdmin }) {
-=======
-export default function EmployesScreen({ sectionMode = 'all' }) {
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
   const s = useThemeStyles(makeSForTheme);
 
   const qc = useQueryClient();

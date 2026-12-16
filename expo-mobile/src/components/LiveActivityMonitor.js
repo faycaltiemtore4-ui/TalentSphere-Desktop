@@ -172,11 +172,7 @@ export default function LiveActivityMonitor() {
               }
             }
           } catch {
-<<<<<<< HEAD
             hadError = true;
-=======
-            throw new Error('pointages_poll_failed');
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
           }
         }
 
@@ -462,11 +458,7 @@ export default function LiveActivityMonitor() {
         }
 
         st.bootstrapped = true;
-<<<<<<< HEAD
         consecutiveErrors = hadError ? Math.min(4, consecutiveErrors + 1) : 0;
-=======
-        consecutiveErrors = 0;
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
       } catch {
         consecutiveErrors = Math.min(4, consecutiveErrors + 1);
       } finally {

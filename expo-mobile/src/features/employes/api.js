@@ -91,7 +91,6 @@ export const employesApi = {
     const { data } = await client.get(`/api/employes/${id}/qr-token`, { params: { ttl } });
     return data;
   },
-<<<<<<< HEAD
   findByDevice: async (deviceId, config = {}) => {
     if (!deviceId) return null;
     try {
@@ -99,12 +98,6 @@ export const employesApi = {
         `/api/employes/device/${encodeURIComponent(deviceId)}`,
         config
       );
-=======
-  findByDevice: async (deviceId) => {
-    if (!deviceId) return null;
-    try {
-      const { data } = await client.get(`/api/employes/device/${encodeURIComponent(deviceId)}`);
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
       return data?.employe || data || null;
     } catch (e) {
       if (e?.status === 404 || e?.status === 405 || e?.status === 501) {

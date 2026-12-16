@@ -90,11 +90,7 @@ function buildCodewords(bytes) {
     }
     version += 1;
   }
-<<<<<<< HEAD
   if (version >= VERSION_SPEC.length || !VERSION_SPEC[version]) {
-=======
-  if (version >= VERSION_SPEC.length) {
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
     throw new Error('Contenu trop long pour le QR Code');
   }
   const spec = VERSION_SPEC[version];
@@ -108,11 +104,7 @@ function buildCodewords(bytes) {
   };
 
   pushBits(0b0100, 4); // Byte mode
-<<<<<<< HEAD
   pushBits(bytes.length, charCountBits);
-=======
-  pushBits(bytes.length, 8);
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
   for (let i = 0; i < bytes.length; i += 1) {
     pushBits(bytes[i], 8);
   }

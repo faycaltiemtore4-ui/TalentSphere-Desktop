@@ -680,11 +680,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
           saveLocal: true,
           payload: {
             device_id: deviceId,
-<<<<<<< HEAD
             qr_token: parsed.raw || code,
-=======
-            qr_token: code,
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
             platform: Platform.OS === 'ios' ? 'ios' : 'android',
             entreprise_id: parsed.entreprise_id || targetEntId || undefined,
           },
@@ -791,11 +787,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
         saveLocal: true,
         payload: {
           device_id: deviceId,
-<<<<<<< HEAD
           qr_token: parsedQr.raw || scannedQrValue.trim(),
-=======
-          qr_token: scannedQrValue.trim(),
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
           platform: Platform.OS === 'ios' ? 'ios' : 'android',
           entreprise_id: parsedQr.entreprise_id || targetEntId || undefined,
         },
@@ -836,11 +828,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
         }
       }
 
-<<<<<<< HEAD
       let qrTokenToSend = parsedQr.raw || scannedQrValue.trim();
-=======
-      let qrTokenToSend = scannedQrValue.trim();
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
       if (!qrTokenToSend) {
         try {
           const signedRes = await pointeusesApi.getSiteQrToken(matchedSite.id);
@@ -944,11 +932,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
       {activeTab === 'sites_qr' && (
         <>
           <Text style={[s.muted, { marginBottom: 10 }]}>
-<<<<<<< HEAD
             QR quotidien signé du site : scannable avec Google Lens, la caméra du téléphone ou l&apos;application employé (sans consommer de minutes MQTT).
-=======
-            QR quotidien signé du site : chaque employé déjà inscrit le scanne avec sa caméra via HTTP sans consommer de minutes MQTT.
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
           </Text>
           <Card>
             <Text style={s.label}>Lien Web universel encodé dans les QR Codes</Text>
@@ -976,10 +960,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
                 site={site}
                 entrepriseNom={entrepriseNom}
                 siteQrSize={siteQrSize}
-<<<<<<< HEAD
                 publicBaseUrl={publicQrUrl}
-=======
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
               />
             ))
           )}
@@ -1365,12 +1346,9 @@ function EmployeeMobileEnrollSection({
   const empQrPayload = selectedEmp
     ? selectedEmpQrQuery.data?.qr_token || buildEmployeeEnrollQrPayload(selectedEmp, targetEntId)
     : '';
-<<<<<<< HEAD
   const empUniversalQr = empQrPayload
     ? buildUniversalQrUrl(empQrPayload, publicBaseUrl) || empQrPayload
     : '';
-=======
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
   const empQrExpiresAt = selectedEmpQrQuery.data?.expires_at || null;
 
   const confirmUnlinkEmp = (emp) => {
@@ -1391,11 +1369,7 @@ function EmployeeMobileEnrollSection({
   return (
     <View>
       <Text style={[s.muted, { marginBottom: 10 }]}>
-<<<<<<< HEAD
         Sélectionnez un employé pour afficher son QR Code personnel universel (scannable avec Google Lens, la caméra du téléphone ou l&apos;application employé).
-=======
-        Sélectionnez un employé pour afficher son QR Code personnel signé scannable depuis son application (Pointer → Lier mon appareil).
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
       </Text>
 
       <Card>
@@ -1583,11 +1557,7 @@ function EmployeeMobileEnrollSection({
   );
 }
 
-<<<<<<< HEAD
 function SiteQrCardMobile({ site, entrepriseNom, siteQrSize, publicBaseUrl }) {
-=======
-function SiteQrCardMobile({ site, entrepriseNom, siteQrSize }) {
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
   const s = useThemeStyles(makeSForTheme);
   const qrQuery = useQuery({
     queryKey: ['site-qr-token', site.id],
@@ -1596,10 +1566,7 @@ function SiteQrCardMobile({ site, entrepriseNom, siteQrSize }) {
     staleTime: 60 * 60 * 1000,
   });
   const payload = qrQuery.data?.qr_token || buildSiteQrPayload(site);
-<<<<<<< HEAD
   const universalQr = buildUniversalQrUrl(payload, publicBaseUrl) || payload;
-=======
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
   const expiresAt = qrQuery.data?.expires_at || null;
   const isSigned = Boolean(qrQuery.data?.qr_token);
   const hasGps =
@@ -1613,11 +1580,7 @@ function SiteQrCardMobile({ site, entrepriseNom, siteQrSize }) {
   return (
     <Card>
       <View style={s.qrRow}>
-<<<<<<< HEAD
         <QrMatrixMobile value={universalQr} targetSize={siteQrSize} />
-=======
-        <QrMatrixMobile value={payload} targetSize={siteQrSize} />
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={s.title}>{site.nom}</Text>
           <Text style={s.muted}>{site.adresse || site.ville || 'Site'}</Text>
@@ -1640,10 +1603,7 @@ function SiteQrCardMobile({ site, entrepriseNom, siteQrSize }) {
                   entrepriseNom,
                   site,
                   payload,
-<<<<<<< HEAD
                   publicBaseUrl,
-=======
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
                 })
               }
             >
@@ -1657,10 +1617,7 @@ function SiteQrCardMobile({ site, entrepriseNom, siteQrSize }) {
                   entrepriseNom,
                   site,
                   payload,
-<<<<<<< HEAD
                   publicBaseUrl,
-=======
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
                 })
               }
             >
@@ -1670,21 +1627,12 @@ function SiteQrCardMobile({ site, entrepriseNom, siteQrSize }) {
             <TouchableOpacity
               style={[s.copyBtn, { marginTop: 0 }]}
               onPress={async () => {
-<<<<<<< HEAD
                 await Clipboard.setStringAsync(universalQr);
                 Alert.alert('Copié', 'Lien QR du site copié');
               }}
             >
               <Ionicons name="copy-outline" size={14} color={colors.text} />
               <Text style={s.copyText}>Copier lien</Text>
-=======
-                await Clipboard.setStringAsync(payload);
-                Alert.alert('Copié', 'Code QR de secours copié');
-              }}
-            >
-              <Ionicons name="copy-outline" size={14} color={colors.text} />
-              <Text style={s.copyText}>Copier code</Text>
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
             </TouchableOpacity>
           </View>
         </View>

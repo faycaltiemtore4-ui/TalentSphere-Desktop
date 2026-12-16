@@ -62,11 +62,7 @@ function getPointeuseKey(p) {
   return String(p?.id ?? getPointeuseSerial(p));
 }
 
-<<<<<<< HEAD
 export default function PointagesScreen({ defaultMethode = '', onNavigateAdmin }) {
-=======
-export default function PointagesScreen({ defaultMethode = '' }) {
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
   const s = useThemeStyles(makeSForTheme);
   const { t } = useI18n();
 
@@ -515,7 +511,6 @@ export default function PointagesScreen({ defaultMethode = '' }) {
         }}
       />
 
-<<<<<<< HEAD
       <View style={s.dateFilterRow}>
         <TextInput
           style={[s.input, { flex: 1, marginBottom: 0 }]}
@@ -550,18 +545,6 @@ export default function PointagesScreen({ defaultMethode = '' }) {
           </TouchableOpacity>
         )}
       </View>
-=======
-      <TextInput
-        style={s.input}
-        placeholder="YYYY-MM-DD"
-        placeholderTextColor={colors.textMuted}
-        value={dateFilter}
-        onChangeText={(txt) => {
-          setDateFilter(txt);
-          setPage(1);
-        }}
-      />
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
 
       <ModuleScopeBar
         entreprises={entList}
@@ -620,7 +603,6 @@ export default function PointagesScreen({ defaultMethode = '' }) {
       </View>
 
       <View style={s.subRow}>
-<<<<<<< HEAD
         <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
           <TouchableOpacity
             style={[s.chip, retardOnly && { backgroundColor: colors.warning, borderColor: colors.warning }]}
@@ -657,20 +639,6 @@ export default function PointagesScreen({ defaultMethode = '' }) {
           </TouchableOpacity>
         </View>
         <Text style={s.muted}>{activeTotalCount}</Text>
-=======
-        <TouchableOpacity
-          style={[s.chip, retardOnly && { backgroundColor: colors.warning, borderColor: colors.warning }]}
-          onPress={() => {
-            setRetardOnly((v) => !v);
-            setPage(1);
-          }}
-        >
-          <Text style={[s.chipText, retardOnly && { color: '#fff' }]}>
-            {t('pointages.lateOnly')} ({retardsCount})
-          </Text>
-        </TouchableOpacity>
-        <Text style={s.muted}>{filtered.length}</Text>
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
       </View>
 
       {hasServerPagination && (
@@ -703,74 +671,6 @@ export default function PointagesScreen({ defaultMethode = '' }) {
               style={[s.pageBtn, (!canPrevServerBatch || pointages.isFetching) && { opacity: 0.4 }]}
             >
               <Text style={s.chipText}>{t('pointages.batchPrev')}</Text>
-<<<<<<< HEAD
-=======
-            </TouchableOpacity>
-            <TouchableOpacity
-              disabled={!canNextServerBatch || pointages.isFetching}
-              onPress={() => {
-                setServerSkip((prev) => prev + serverLimit);
-                setPage(1);
-              }}
-              style={[s.pageBtn, (!canNextServerBatch || pointages.isFetching) && { opacity: 0.4 }]}
-            >
-              <Text style={s.chipText}>{t('pointages.batchNext')}</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      )}
-
-      <FlatList
-        data={visible}
-        keyExtractor={(item, idx) => String(item.id || idx)}
-        contentContainerStyle={{ paddingBottom: 32 }}
-        keyboardShouldPersistTaps="handled"
-        refreshControl={
-          <RefreshControl refreshing={pointages.isRefetching} onRefresh={pointages.refetch} />
-        }
-        ListEmptyComponent={<EmptyState message={t('pointages.noScans')} />}
-        renderItem={({ item: pt, index }) => {
-          const { date, time } = formatDateTime(pt.date || pt.date_heure || pt.horodatage || pt.cree_le);
-          const empName = getEmpName(pt, index + 1);
-          const entName = getEntName(pt);
-          const serial = pt.serial_pointeuse || pt.pointeuse_serial || pt.pointeuse_nom;
-          const isRetard = isPtRetard(pt);
-          const isSortie = (pt.type_pointage || pt.type) === 'sortie';
-          const resTone =
-            pt.resultat === 'refuse' || pt.resultat === 'inconnu' ? 'danger' : isSortie ? 'neutral' : 'success';
-
-          return (
-            <TouchableOpacity onPress={() => setSelected(pt)}>
-              <Card>
-                <View style={s.cardRow}>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={s.cardTitle}>{empName}</Text>
-                    <Text style={s.muted}>
-                      {date} à {time}
-                    </Text>
-                    <Text style={s.smallMuted}>
-                      {[
-                        METHODE_LABELS[String(pt.methode || 'biometrie').toLowerCase()] || pt.methode || 'Biométrie',
-                        entName !== '—' ? entName : null,
-                        serial,
-                      ]
-                        .filter(Boolean)
-                        .join(' • ')}
-                    </Text>
-                  </View>
-                  <View style={{ alignItems: 'flex-end', gap: 4, flexShrink: 0, marginLeft: 8 }}>
-                    <Badge
-                      label={pt.resultat === 'inconnu' ? 'Inconnu' : pt.resultat === 'refuse' ? 'Refusé' : isSortie ? 'Sortie' : 'Entrée'}
-                      tone={resTone}
-                    />
-                    <Badge
-                      label={isRetard ? `Retard${pt.retard_minutes ? ` ${pt.retard_minutes}m` : ''}` : 'Normal'}
-                      tone={isRetard ? 'warning' : 'neutral'}
-                    />
-                  </View>
-                </View>
-              </Card>
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
             </TouchableOpacity>
             <TouchableOpacity
               disabled={!canNextServerBatch || pointages.isFetching}
