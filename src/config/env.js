@@ -1,10 +1,21 @@
-const isAiStudioDevPreview =
-  import.meta.env.DEV &&
+const RENDER_BACKEND_URL = 'https://pointeuse-backend-tlh8.onrender.com';
+
+const hostname =
+  typeof window !== 'undefined' ? String(window.location?.hostname || '') : '';
+
+const isDesktopApp =
   typeof window !== 'undefined' &&
-  /^ais-dev-.*\.run\.app$/i.test(window.location?.hostname || '');
+  (Boolean(window.talentsphereDesktop) || window.location?.protocol === 'file:');
+
+const isProxiedWebHost =
+  !isDesktopApp &&
+  (/^(ais-dev-|ais-pre-).*\.run\.app$/i.test(hostname) ||
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1');
+
+const configuredApiUrl = String(import.meta.env.VITE_API_URL || '').trim();
 
 export const API_URL =
-  import.meta.env.VITE_API_URL ||
-  (isAiStudioDevPreview
+  isProxiedWebHost && (!configuredApiUrl || configuredApiUrl === RENDER_BACKEND_URL)
     ? ''
-    : 'https://pointeuse-backend-tlh8.onrender.com');
+    : configuredApiUrl || RENDER_BACKEND_URL;

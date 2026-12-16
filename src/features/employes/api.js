@@ -77,8 +77,34 @@ export const employesApi = {
     return data;
   },
   getQrToken: async (id, ttl = 86400) => {
-    const { data } = await client.get(`/api/employes/${id}/qr-token`, { params: { ttl } });
-    return data;
+    const candidates = [...new Set([ttl, 3600, undefined].filter((n) => n === undefined || Number(n) > 0))];
+    let lastError = null;
+    for (const candidateTtl of candidates) {
+      try {
+        const { data } = await client.get(`/api/employes/${id}/qr-token`, {
+          params: candidateTtl !== undefined ? { ttl: candidateTtl } : undefined,
+        });
+        const qrToken =
+          data?.qr_token ||
+          data?.token ||
+          data?.data?.qr_token ||
+          (typeof data === 'string' ? data : '');
+        return {
+          ...(data && typeof data === 'object' ? data : {}),
+          qr_token: qrToken,
+          expires_at: data?.expires_at || data?.exp || null,
+        };
+      } catch (err) {
+        lastError = err;
+        if (err?.status === 404 || err?.status === 405 || err?.status === 501) {
+          return { qr_token: '', unavailable: true };
+        }
+        if (err?.status !== 400 && err?.status !== 422) {
+          throw err;
+        }
+      }
+    }
+    throw lastError || new Error("Impossible de générer le QR d'enrôlement.");
   },
   findByDevice: async (deviceId, config = {}) => {
     if (!deviceId) return null;

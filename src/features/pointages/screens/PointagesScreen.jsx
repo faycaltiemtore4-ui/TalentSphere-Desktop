@@ -1,16 +1,19 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { RefreshCw, FileSpreadsheet, FileText, Printer, Clock, RotateCcw, AlertTriangle } from 'lucide-react';
+import { RefreshCw, FileSpreadsheet, FileText, Printer, Clock, RotateCcw, AlertTriangle, ClipboardCheck, ShieldCheck } from 'lucide-react';
 import { pointagesApi } from '../api';
 import { pointeusesApi } from '../../pointeuses/api';
 import { employesApi } from '../../employes/api';
 import { useEntreprisesWithModules } from '../../entreprises/hooks';
 import { useAuth } from '../../../hooks/useAuth';
+import { usePermission } from '../../../hooks/usePermission';
+import { PERMISSIONS, NIVEAU } from '../../../config/permissions';
 import { ROLES } from '../../../config/roles';
 import { METHODE_LABELS, normalizeModuleCode } from '../../../modules/registry';
 import { exportToCSV, exportToPDF, printTableDocument } from '../../../utils/exportReports';
 import { clearLocalTasksForEmployees } from '../../../utils/payrollStore';
-import { notify } from '../../../utils/notifyBus';
+import { generateClockEventId } from '../../../utils/deviceGeo';
+import { notify, markLocalEntityMutation } from '../../../utils/notifyBus';
 import { useScope, useResolvedEntId } from '../../../context/ScopeContext';
 import { useScope as useAuthScope } from '../../../hooks/useScope';
 import ModuleScopeBar from '../../../components/ModuleScopeBar';
@@ -51,6 +54,7 @@ export default function PointagesScreen({ defaultMethode = '', onNavigateAdmin }
   const isGlobal = [ROLES.SUPERADMIN, ROLES.TECHNICIEN].includes(user?.role);
   const employeeSelf = user?.role === ROLES.EMPLOYE;
   const employeeSelfId = user?.employe_id ?? user?.employee_id ?? null;
+  const canRegularize = usePermission(PERMISSIONS.GERER_PRESENCES, NIVEAU.ECRITURE) && !employeeSelf;
   const { selectedSiteId, selectedDeptId } = useScope();
   const { siteIds, isRestrictedToSites } = useAuthScope();
   const [dateFilter, setDateFilter] = useState('');
@@ -67,6 +71,14 @@ export default function PointagesScreen({ defaultMethode = '', onNavigateAdmin }
   const serverLimit = 200;
   const [selected, setSelected] = useState(null);
   const [selectedSession, setSelectedSession] = useState(null);
+  const [regModalOpen, setRegModalOpen] = useState(false);
+  const [regEmpId, setRegEmpId] = useState('');
+  const [regSiteId, setRegSiteId] = useState('');
+  const [regType, setRegType] = useState('sortie');
+  const [regDate, setRegDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [regTime, setRegTime] = useState('17:00');
+  const [regMotif, setRegMotif] = useState('');
+  const [regError, setRegError] = useState('');
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [resetConfirmText, setResetConfirmText] = useState('');
   const [resetIncludePresences, setResetIncludePresences] = useState(true);
@@ -162,6 +174,66 @@ export default function PointagesScreen({ defaultMethode = '', onNavigateAdmin }
     setResetTarget(nextTarget);
     setResetIncludePresences(nextTarget === '__ALL__');
   };
+
+  const selectedRegEmp = useMemo(
+    () => (employes.data || []).find((e) => String(e.id) === String(regEmpId)) || null,
+    [employes.data, regEmpId]
+  );
+  const regTargetEntId = selectedRegEmp?.entreprise_id || entrepriseId || user?.entreprise_id || '';
+  const regSitesQuery = useQuery({
+    queryKey: ['pointages-reg-sites', regTargetEntId],
+    queryFn: () => pointeusesApi.sitesForEntreprise(regTargetEntId || undefined).catch(() => []),
+    enabled: Boolean(regModalOpen && canRegularize && regTargetEntId),
+  });
+
+  const regularizeMutation = useMutation({
+    mutationFn: async ({ empId, siteIdVal, typeVal, horodatage, motif }) => {
+      const basePayload = {
+        event_id: generateClockEventId(),
+        employe_id: empId,
+        site_id: siteIdVal,
+        type_pointage: typeVal,
+        methode: 'manuel',
+        horodatage,
+        motif,
+        commentaire: `Régularisé par ${user?.email || 'RH'} : ${motif}`,
+        regularisation: true,
+        regularise_par: user?.email || user?.id,
+      };
+      try {
+        return await pointagesApi.pointageMobile(basePayload);
+      } catch (err) {
+        const msg = String(err?.message || '').toLowerCase();
+        if ((err?.status === 400 || err?.status === 422) && msg.includes('methode')) {
+          return await pointagesApi.pointageMobile({ ...basePayload, methode: 'qrcode' });
+        }
+        throw err;
+      }
+    },
+    onSuccess: (_, vars) => {
+      qc.invalidateQueries({ queryKey: ['pointages'] });
+      qc.invalidateQueries({ queryKey: ['presences'] });
+      qc.invalidateQueries({ queryKey: ['qr-recent-clocks'] });
+      qc.invalidateQueries({ queryKey: ['qr-external-clocks'] });
+      markLocalEntityMutation('pointage');
+      setRegModalOpen(false);
+      setSelectedSession(null);
+      setRegMotif('');
+      setRegError('');
+      const empLabel =
+        [selectedRegEmp?.prenom, selectedRegEmp?.nom].filter(Boolean).join(' ') ||
+        `Employé #${vars.empId}`;
+      notify({
+        nature: 'pointage',
+        tone: 'success',
+        title: 'Pointage régularisé (audit enregistré)',
+        message: `${empLabel} · ${vars.typeVal === 'sortie' ? 'Sortie' : 'Entrée'} le ${vars.dateLabel} à ${vars.timeLabel}`,
+      });
+    },
+    onError: (err) => {
+      setRegError(err?.message || 'Impossible d’enregistrer la régularisation.');
+    },
+  });
 
   const resetMutation = useMutation({
     mutationFn: ({ entId, includePresences, includeLogs, pointeuseId, pointeuseSerial, depuisDate }) =>
@@ -443,6 +515,31 @@ export default function PointagesScreen({ defaultMethode = '', onNavigateAdmin }
     });
   };
 
+  const openRegularizeModal = (session = null) => {
+    setRegError('');
+    setRegMotif('');
+    if (session) {
+      const refPt = session.entreePt || session.sortiePt;
+      const empIdVal = refPt?.employe_id ? String(refPt.employe_id) : '';
+      const empObj = empIdVal ? empRecordMap[empIdVal] : null;
+      const siteVal = String(refPt?.site_id || empObj?.site_id || selectedSiteId || '');
+      const isValidIso = Boolean(session.dateKey && /^\d{4}-\d{2}-\d{2}$/.test(session.dateKey));
+      setRegEmpId(empIdVal);
+      setRegSiteId(siteVal);
+      setRegType(!session.sortiePt && session.entreePt ? 'sortie' : 'entree');
+      setRegDate(isValidIso ? session.dateKey : new Date().toISOString().slice(0, 10));
+      setRegTime(!session.sortiePt && session.entreePt ? '17:00' : '08:00');
+    } else {
+      const firstEmp = (employes.data || [])[0];
+      setRegEmpId(firstEmp ? String(firstEmp.id) : '');
+      setRegSiteId(String(selectedSiteId || firstEmp?.site_id || ''));
+      setRegType('sortie');
+      setRegDate(dateFilter || new Date().toISOString().slice(0, 10));
+      setRegTime('17:00');
+    }
+    setRegModalOpen(true);
+  };
+
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
@@ -515,7 +612,29 @@ export default function PointagesScreen({ defaultMethode = '', onNavigateAdmin }
           </button>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          {canRegularize && (
+            <button
+              type="button"
+              onClick={() => openRegularizeModal(null)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                padding: '7px 10px',
+                borderRadius: 8,
+                border: `1px solid ${colors.primary}`,
+                backgroundColor: colors.accentSurface,
+                color: colors.primary,
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              <ClipboardCheck size={14} />
+              <span>Régulariser</span>
+            </button>
+          )}
           {isSuperAdmin && entrepriseId && (
             <button
               type="button"
@@ -845,6 +964,7 @@ export default function PointagesScreen({ defaultMethode = '', onNavigateAdmin }
           sortDir={sortDir}
           onSortChange={handleSortChange}
           onSelectSession={setSelectedSession}
+          onRegularizeSession={canRegularize ? openRegularizeModal : undefined}
           emptyMessage={t('pointages.noScans')}
         />
       ) : (
@@ -991,12 +1111,32 @@ export default function PointagesScreen({ defaultMethode = '', onNavigateAdmin }
                 <strong>Pointeuse / Site :</strong>{' '}
                 {selectedSession.pointeuse !== '—' ? selectedSession.pointeuse : selectedSession.siteNom}
               </div>
+              {(selectedSession.entreePt?.motif || selectedSession.sortiePt?.motif || selectedSession.entreePt?.commentaire || selectedSession.sortiePt?.commentaire) && (
+                <div>
+                  <strong>Motif / Audit :</strong>{' '}
+                  {selectedSession.sortiePt?.motif ||
+                    selectedSession.entreePt?.motif ||
+                    selectedSession.sortiePt?.commentaire ||
+                    selectedSession.entreePt?.commentaire}
+                </div>
+              )}
             </div>
+            {canRegularize && !selectedSession.rejected && selectedSession.entreePt && !selectedSession.sortiePt && (
+              <button
+                type="button"
+                onClick={() => openRegularizeModal(selectedSession)}
+                className="btn"
+                style={{ backgroundColor: colors.teal, marginTop: 14 }}
+              >
+                <ClipboardCheck size={16} />
+                <span>Régulariser la sortie manquante</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setSelectedSession(null)}
               className="btn"
-              style={{ backgroundColor: colors.primary, marginTop: 18 }}
+              style={{ backgroundColor: colors.primary, marginTop: 10 }}
             >
               Fermer
             </button>
@@ -1255,6 +1395,230 @@ export default function PointagesScreen({ defaultMethode = '', onNavigateAdmin }
           </div>
         </div>
       )}
+
+      {regModalOpen && canRegularize && (
+        <div className="modal-backdrop" onClick={() => setRegModalOpen(false)}>
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: colors.primary, marginBottom: 8 }}>
+              <ShieldCheck size={20} />
+              <h3 style={{ margin: 0, fontSize: 18 }}>Régularisation encadrée de pointage</h3>
+            </div>
+            <div
+              style={{
+                padding: '9px 11px',
+                borderRadius: 8,
+                backgroundColor: colors.infoSoft,
+                border: `1px solid ${colors.infoBorder}`,
+                color: colors.infoText,
+                fontSize: 12,
+                lineHeight: '17px',
+                marginBottom: 12,
+              }}
+            >
+              Procédure contrôlée : l&apos;heure saisie, le motif obligatoire et votre compte responsable (
+              <strong>{user?.email || 'RH'}</strong>) sont enregistrés pour audit.
+            </div>
+            {!!regError && (
+              <div className="toast-banner toast-error">
+                <span>{regError}</span>
+              </div>
+            )}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setRegError('');
+                if (!regEmpId) {
+                  setRegError('Sélectionnez un employé.');
+                  return;
+                }
+                if (!regSiteId) {
+                  setRegError('Sélectionnez un site.');
+                  return;
+                }
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(regDate) || !/^\d{2}:\d{2}$/.test(regTime)) {
+                  setRegError('Indiquez une date et une heure valides.');
+                  return;
+                }
+                const motifClean = regMotif.trim();
+                if (motifClean.length < 5) {
+                  setRegError('Un motif détaillé d’au moins 5 caractères est obligatoire.');
+                  return;
+                }
+                const iso = new Date(`${regDate}T${regTime}:00`).toISOString();
+                regularizeMutation.mutate({
+                  empId: regEmpId,
+                  siteIdVal: regSiteId,
+                  typeVal: regType,
+                  horodatage: iso,
+                  motif: motifClean,
+                  dateLabel: regDate,
+                  timeLabel: regTime,
+                });
+              }}
+            >
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+                Employé *
+              </label>
+              <select
+                className="input"
+                value={regEmpId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setRegEmpId(nextId);
+                  const emp = empRecordMap[String(nextId)];
+                  if (emp?.site_id) setRegSiteId(String(emp.site_id));
+                }}
+              >
+                <option value="">-- Choisir un employé --</option>
+                {(employes.data || [])
+                  .filter((emp) => {
+                    if (allowedSiteSet && emp.site_id != null && !allowedSiteSet.has(String(emp.site_id))) return false;
+                    return true;
+                  })
+                  .map((emp) => (
+                    <option key={emp.id} value={emp.id}>
+                      {[emp.prenom, emp.nom].filter(Boolean).join(' ') || `Employé #${emp.id}`}
+                      {emp.matricule ? ` (${emp.matricule})` : ''}
+                    </option>
+                  ))}
+              </select>
+
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+                Site concerné *
+              </label>
+              <select
+                className="input"
+                value={regSiteId}
+                onChange={(e) => setRegSiteId(e.target.value)}
+              >
+                <option value="">-- Choisir un site --</option>
+                {(regSitesQuery.data || []).map((st) => (
+                  <option key={st.id} value={st.id}>
+                    {st.nom}
+                  </option>
+                ))}
+              </select>
+
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+                Type de pointage *
+              </label>
+              <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+                {[
+                  ['sortie', 'Sortie manquante'],
+                  ['entree', 'Entrée manquante'],
+                ].map(([k, lbl]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setRegType(k)}
+                    style={{
+                      flex: 1,
+                      padding: '9px 10px',
+                      borderRadius: 8,
+                      border: `1px solid ${regType === k ? colors.primary : colors.border}`,
+                      backgroundColor: regType === k ? colors.primary : colors.surfaceMuted,
+                      color: regType === k ? '#fff' : colors.text,
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+
+              <div style={{ display: 'flex', gap: 8 }}>
+                <div style={{ flex: 1 }}>
+                  <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+                    Date *
+                  </label>
+                  <input
+                    className="input"
+                    type="date"
+                    value={regDate}
+                    onChange={(e) => setRegDate(e.target.value)}
+                  />
+                </div>
+                <div style={{ width: 130 }}>
+                  <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+                    Heure exacte *
+                  </label>
+                  <input
+                    className="input"
+                    type="time"
+                    value={regTime}
+                    onChange={(e) => setRegTime(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+                Motif justificatif obligatoire * (min. 5 caractères)
+              </label>
+              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 6 }}>
+                {[
+                  'Oubli de pointage sortie',
+                  'Téléphone déchargé / hors service',
+                  'Mission extérieure validée',
+                  'Incident borne / réseau',
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setRegMotif(preset)}
+                    style={{
+                      padding: '4px 8px',
+                      borderRadius: 6,
+                      border: `1px solid ${regMotif === preset ? colors.teal : colors.border}`,
+                      backgroundColor: regMotif === preset ? colors.tealSoft : colors.surfaceMuted,
+                      color: regMotif === preset ? colors.tealText : colors.textMuted,
+                      fontSize: 11,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                className="input"
+                rows={2}
+                placeholder="Précisez la raison de la régularisation..."
+                value={regMotif}
+                onChange={(e) => setRegMotif(e.target.value)}
+                style={{ resize: 'vertical' }}
+              />
+
+              <button
+                type="submit"
+                className="btn"
+                style={{ backgroundColor: colors.primary, marginBottom: 8 }}
+                disabled={regularizeMutation.isPending || regMotif.trim().length < 5}
+              >
+                {regularizeMutation.isPending ? <span className="spinner-sm" /> : 'Valider la régularisation'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setRegModalOpen(false)}
+                style={{
+                  width: '100%',
+                  padding: 10,
+                  background: 'none',
+                  border: 'none',
+                  color: colors.textMuted,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Annuler
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
+

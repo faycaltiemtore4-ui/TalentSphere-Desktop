@@ -18,7 +18,7 @@ import {
 import { useEntreprises } from '../../entreprises/hooks';
 import { useEntrepriseModules, useToggleModule } from '../../modules/hooks';
 import { pointeusesApi } from '../../pointeuses/api';
-import { MODULE_REGISTRY, DEVICE_TYPE_LABELS, normalizeModuleCode } from '../../../modules/registry';
+import { MODULE_REGISTRY, DEVICE_TYPE_LABELS, normalizeModuleCode, resolveDeviceModule } from '../../../modules/registry';
 import { buildSiteQrPayload } from '../../../utils/deviceGeo';
 import { useScope, useResolvedEntId, sortByLatest, pickLatestId } from '../../../context/ScopeContext';
 import Card from '../../../components/ui/Card';
@@ -59,6 +59,7 @@ export default function EquipementsScreen({ onNavigateSpace }) {
   const [deviceNom, setDeviceNom] = useState('');
   const [provisionResult, setProvisionResult] = useState(null);
   const [feedback, setFeedback] = useState(null);
+  const [showAllFleet, setShowAllFleet] = useState(false);
 
   const [editDevice, setEditDevice] = useState(null);
   const [editForm, setEditForm] = useState({ nom: '', site_id: '', departement_id: '' });
@@ -92,8 +93,13 @@ export default function EquipementsScreen({ onNavigateSpace }) {
 
   const devicesQuery = useQuery({
     queryKey: ['pointeuses', selectedEntId],
-    queryFn: () => pointeusesApi.list({ entreprise_id: selectedEntId }),
+    queryFn: () => pointeusesApi.list({ entreprise_id: selectedEntId, tous: 1 }),
     enabled: Boolean(selectedEntId),
+  });
+
+  const allDevicesQuery = useQuery({
+    queryKey: ['pointeuses', 'all'],
+    queryFn: () => pointeusesApi.list({ tous: 1 }),
   });
 
   const provisionMutation = useMutation({
@@ -180,7 +186,25 @@ export default function EquipementsScreen({ onNavigateSpace }) {
   const catalogue = modulesQuery.data || [];
   const depts = deptsQuery.data || [];
   const editDepts = editDeptsQuery.data || [];
-  const devices = devicesQuery.data || [];
+  const allFleetDevices = (allDevicesQuery.data || []).filter((d) => d.statut !== 'archive');
+  const selectedEntDevices = (devicesQuery.data || []).filter((d) => d.statut !== 'archive');
+  const devices = showAllFleet ? allFleetDevices : selectedEntDevices;
+  const otherEntSummary = (() => {
+    const map = new Map();
+    for (const d of allFleetDevices) {
+      if (String(d.entreprise_id || '') === String(selectedEntId || '')) continue;
+      const eid = String(d.entreprise_id || '');
+      if (!eid) continue;
+      const existing = map.get(eid) || {
+        id: eid,
+        nom: d.entreprise_nom || entList.find((e) => String(e.id) === eid)?.nom || `Entreprise #${eid}`,
+        count: 0,
+      };
+      existing.count += 1;
+      map.set(eid, existing);
+    }
+    return Array.from(map.values());
+  })();
   const selectedSiteObj = sites.find((s) => String(s.id) === String(siteId));
 
   const resolveModuleItem = (code) => {
@@ -240,6 +264,7 @@ export default function EquipementsScreen({ onNavigateSpace }) {
       }
       if (deptId) {
         provisionMutation.mutate({
+          entreprise_id: selectedEntId,
           site_id: siteId,
           departement_id: deptId,
           nom: deviceNom.trim() || `QR ${selectedSiteObj.nom}`,
@@ -267,6 +292,7 @@ export default function EquipementsScreen({ onNavigateSpace }) {
     }
 
     provisionMutation.mutate({
+      entreprise_id: selectedEntId,
       site_id: siteId,
       ...(deptId ? { departement_id: deptId } : {}),
       nom:
@@ -341,6 +367,7 @@ export default function EquipementsScreen({ onNavigateSpace }) {
               entreprises.refetch();
               modulesQuery.refetch();
               devicesQuery.refetch();
+              allDevicesQuery.refetch();
               sitesQuery.refetch();
               allDeptsQuery.refetch();
             }}
@@ -675,17 +702,85 @@ export default function EquipementsScreen({ onNavigateSpace }) {
         </Card>
       )}
 
-      {/* 4. Appareils existants de cette entreprise */}
+      {/* 4. Appareils existants de cette entreprise (ou parc complet) */}
       {selectedEntId && (
         <Card>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8, flexWrap: 'wrap' }}>
             <div style={{ fontSize: 15, fontWeight: 700, color: colors.text }}>
-              Équipements enregistrés ({devices.length})
+              {showAllFleet
+                ? `Tout le parc d’équipements (${devices.length})`
+                : `Équipements de l’entreprise (${devices.length})`}
             </div>
-            <span style={{ fontSize: 12, color: colors.textMuted, fontVariantNumeric: 'tabular-nums' }}>
-              {devices.filter((d) => d.en_ligne).length} en ligne
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 12, color: colors.textMuted, fontVariantNumeric: 'tabular-nums' }}>
+                {devices.filter((d) => d.en_ligne).length} en ligne
+              </span>
+              {allFleetDevices.length > selectedEntDevices.length && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllFleet((v) => !v)}
+                  style={{
+                    border: `1px solid ${colors.primary}`,
+                    backgroundColor: showAllFleet ? colors.primary : colors.accentSurface,
+                    color: showAllFleet ? '#fff' : colors.primary,
+                    borderRadius: 6,
+                    padding: '4px 10px',
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {showAllFleet
+                    ? 'Entreprise sélectionnée'
+                    : `Voir tout le parc (${allFleetDevices.length})`}
+                </button>
+              )}
+            </div>
           </div>
+
+          {!showAllFleet && otherEntSummary.length > 0 && (
+            <div
+              style={{
+                backgroundColor: colors.infoSoft,
+                border: `1px solid ${colors.infoBorder}`,
+                borderRadius: 8,
+                padding: '8px 10px',
+                marginBottom: 10,
+                fontSize: 12,
+                color: colors.infoText,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                flexWrap: 'wrap',
+              }}
+            >
+              <span>Équipements installés dans d&apos;autres entreprises :</span>
+              {otherEntSummary.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    selectEntreprise(item.id);
+                    setSiteId('');
+                    setDeptId('');
+                    setProvisionResult(null);
+                  }}
+                  style={{
+                    border: `1px solid ${colors.infoBorder}`,
+                    backgroundColor: colors.card,
+                    color: colors.primary,
+                    borderRadius: 6,
+                    padding: '2px 8px',
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {item.nom} ({item.count})
+                </button>
+              ))}
+            </div>
+          )}
 
           {devices.length === 0 ? (
             <div style={{ fontSize: 13, color: colors.textMuted }}>
@@ -693,10 +788,11 @@ export default function EquipementsScreen({ onNavigateSpace }) {
             </div>
           ) : (
             devices.map((d) => {
-              const typeKey = d.device_type || d.type_appareil || 'biometrie';
+              const typeKey = d.device_type || d.type_appareil || resolveDeviceModule(d);
               const siteObj = siteMap[String(d.site_id)];
               const siteNom = d.site_nom || siteObj?.nom;
               const deptNom = d.departement_nom || deptMap[String(d.departement_id)]?.nom;
+              const entNom = d.entreprise_nom || entList.find((e) => String(e.id) === String(d.entreprise_id))?.nom;
               const lastSeen = formatLastSeen(d.last_seen || d.derniere_connexion);
               const pendingSync = Number(d.pending_sync ?? d.file_attente ?? 0);
               const isQrSite = typeKey === 'qrcode_site' || typeKey === 'qrcode';
@@ -723,6 +819,9 @@ export default function EquipementsScreen({ onNavigateSpace }) {
                         label={d.en_ligne ? 'En ligne' : d.bios_statut || 'Hors ligne'}
                         tone={d.en_ligne ? 'success' : 'neutral'}
                       />
+                      {d.statut === 'maintenance' && (
+                        <Badge label="Maintenance" tone="warning" />
+                      )}
                       {pendingSync > 0 && (
                         <Badge label={`${pendingSync} en attente`} tone="warning" />
                       )}
@@ -737,6 +836,7 @@ export default function EquipementsScreen({ onNavigateSpace }) {
                       }}
                     >
                       {d.serial} • {DEVICE_TYPE_LABELS[typeKey] || typeKey}
+                      {showAllFleet && entNom ? ` • ${entNom}` : ''}
                       {siteNom ? ` • ${siteNom}` : ''}
                       {deptNom ? ` / ${deptNom}` : ''}
                     </div>

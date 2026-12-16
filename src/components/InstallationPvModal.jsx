@@ -10,6 +10,7 @@ import {
   FilePlus2,
   X,
   CheckCheck,
+  RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { ROLES, ROLE_LABELS } from '../config/roles';
@@ -55,6 +56,7 @@ export default function InstallationPvModal({
   );
   const [sigState, setSigState] = useState({ hasSignature: false, dataUrl: '' });
   const [saving, setSaving] = useState(false);
+  const [syncingPending, setSyncingPending] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [lastSavedPv, setLastSavedPv] = useState(null);
   const [pvList, setPvList] = useState([]);
@@ -114,7 +116,7 @@ export default function InstallationPvModal({
     return () => {
       active = false;
     };
-  }, [visible, canAccess, entId]);
+  }, [visible, canAccess, entId, user]);
 
   if (!visible || !canAccess) return null;
 
@@ -164,7 +166,7 @@ export default function InstallationPvModal({
     try {
       const installateurNom =
         [user?.employe_prenom, user?.employe_nom].filter(Boolean).join(' ') || user?.email || 'Technicien';
-      const { record, synced } = await saveInstallationPv({
+      const { record, synced, syncError } = await saveInstallationPv({
         entreprise_id: entId || selectedEnt?.id || null,
         entreprise_nom: selectedEnt?.nom || '',
         site_id: siteId || selectedSite?.id || null,
@@ -181,16 +183,41 @@ export default function InstallationPvModal({
       setLastSavedPv(record);
       setPvList((prev) => [record, ...prev.filter((p) => String(p.id) !== String(record.id))]);
       setFeedback({
-        type: 'success',
+        type: synced ? 'success' : 'warning',
         message: synced
           ? "PV d'installation signé et enregistré sur le serveur."
-          : "PV d'installation signé et sauvegardé localement.",
+          : `PV signé et sauvegardé localement uniquement (synchro en attente${syncError ? ` : ${syncError}` : ''}).`,
       });
       onSaved?.(record);
     } catch (err) {
       setFeedback({ type: 'error', message: err.message || "Erreur lors de l'enregistrement du PV." });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const pendingPvCount = pvList.filter((p) => p?.synced === false).length;
+
+  const handleRetrySyncPending = async () => {
+    setSyncingPending(true);
+    setFeedback(null);
+    try {
+      const res = await syncPendingComplianceRecords(user);
+      const list = await fetchInstallationPvs(entId || '');
+      setPvList(list);
+      if (res.failedCount > 0) {
+        setFeedback({
+          type: 'warning',
+          message: `Synchronisation partielle ou impossible (${res.lastError || 'erreur réseau'}).`,
+        });
+      } else {
+        setFeedback({
+          type: 'success',
+          message: `${res.pvsSynced} PV synchronisé(s) avec le serveur.`,
+        });
+      }
+    } finally {
+      setSyncingPending(false);
     }
   };
 
@@ -261,13 +288,61 @@ export default function InstallationPvModal({
         </div>
 
         {feedback && (
-          <div className={`toast-banner ${feedback.type === 'error' ? 'toast-error' : 'toast-success'}`}>
+          <div
+            className={`toast-banner ${
+              feedback.type === 'error'
+                ? 'toast-error'
+                : feedback.type === 'warning'
+                  ? 'toast-warning'
+                  : 'toast-success'
+            }`}
+          >
             <span>{feedback.message}</span>
           </div>
         )}
 
         {tab === 'history' ? (
           <div>
+            {pendingPvCount > 0 && !loadingList && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  padding: '9px 11px',
+                  borderRadius: 9,
+                  backgroundColor: colors.warningSoft,
+                  border: `1px solid ${colors.warningBorder}`,
+                  color: colors.warningText,
+                  fontSize: 12.5,
+                  marginBottom: 10,
+                }}
+              >
+                <span>{pendingPvCount} PV en attente de synchronisation serveur</span>
+                <button
+                  type="button"
+                  disabled={syncingPending}
+                  onClick={handleRetrySyncPending}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    padding: '5px 10px',
+                    borderRadius: 7,
+                    border: `1px solid ${colors.warningBorder}`,
+                    backgroundColor: colors.card,
+                    color: colors.warningText,
+                    fontWeight: 700,
+                    fontSize: 12,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <RefreshCw size={13} />
+                  <span>{syncingPending ? 'Synchro...' : 'Synchroniser'}</span>
+                </button>
+              </div>
+            )}
             {loadingList ? (
               <div style={{ padding: '24px 0', textAlign: 'center', color: colors.textMuted }}>
                 Chargement des PV...

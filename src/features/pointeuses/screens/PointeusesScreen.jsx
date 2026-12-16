@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   RefreshCw,
@@ -28,7 +28,7 @@ import { PERMISSIONS, NIVEAU } from '../../../config/permissions';
 import client from '../../../services/http/client';
 import Can from '../../../components/Can';
 import { ACCESS } from '../../../config/access';
-import { normalizeModuleCode } from '../../../modules/registry';
+import { resolveDeviceModule } from '../../../modules/registry';
 import { useScope, useResolvedEntId } from '../../../context/ScopeContext';
 import { useScope as useAuthScope } from '../../../hooks/useScope';
 import ModuleScopeBar from '../../../components/ModuleScopeBar';
@@ -51,8 +51,8 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
   const canSignPv = isSuperAdmin || user?.role === ROLES.TECHNICIEN;
   const isRfidMode = moduleFilter === 'rfid';
   const isRfidDevice = (dev) =>
-    isRfidMode || String(dev?.device_type || dev?.type_appareil || '').toLowerCase() === 'rfid';
-  const { selectedSiteId, selectedDeptId } = useScope();
+    isRfidMode || resolveDeviceModule(dev) === 'rfid';
+  const { selectedSiteId, selectedDeptId, selectEntreprise, selectSite, selectDept } = useScope();
   const { siteIds, isRestrictedToSites } = useAuthScope();
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
@@ -68,16 +68,70 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
   const [pvOpen, setPvOpen] = useState(false);
 
   const pointeuses = useQuery({
-    queryKey: ['pointeuses'],
-    queryFn: () => pointeusesApi.list(),
+    queryKey: ['pointeuses', 'all'],
+    queryFn: () => pointeusesApi.list({ tous: 1 }),
   });
 
   const entreprises = useEntreprisesWithModules();
-  const allEnts = entreprises.data || [];
-  const subscribedEnts = moduleFilter
-    ? allEnts.filter((ent) => (ent.modules_actifs || []).includes(moduleFilter))
-    : allEnts;
-  const effectiveEntId = useResolvedEntId(subscribedEnts, { allowAll: !moduleFilter });
+  const allEnts = useMemo(() => entreprises.data || [], [entreprises.data]);
+  const rawAllDevices = useMemo(() => pointeuses.data || [], [pointeuses.data]);
+
+  const entIdsWithModuleDevices = useMemo(() => {
+    const ids = new Set();
+    for (const p of rawAllDevices) {
+      if (p.statut === 'archive') continue;
+      if (!moduleFilter || resolveDeviceModule(p) === moduleFilter) {
+        if (p.entreprise_id != null && p.entreprise_id !== '') {
+          ids.add(String(p.entreprise_id));
+        }
+      }
+    }
+    return ids;
+  }, [rawAllDevices, moduleFilter]);
+
+  const strictSubscribedEntIds = useMemo(() => {
+    if (!moduleFilter) return new Set(allEnts.map((e) => String(e.id)));
+    return new Set(
+      allEnts
+        .filter((ent) => (ent.modules_actifs || []).includes(moduleFilter))
+        .map((e) => String(e.id))
+    );
+  }, [allEnts, moduleFilter]);
+
+  const subscribedEnts = useMemo(
+    () =>
+      moduleFilter
+        ? allEnts.filter(
+            (ent) =>
+              strictSubscribedEntIds.has(String(ent.id)) ||
+              entIdsWithModuleDevices.has(String(ent.id))
+          )
+        : allEnts,
+    [allEnts, moduleFilter, strictSubscribedEntIds, entIdsWithModuleDevices]
+  );
+  const effectiveEntId = useResolvedEntId(subscribedEnts, {
+    allowAll: isGlobal || !moduleFilter,
+    defaultAll: isGlobal,
+  });
+
+  const sitesLookupQuery = useQuery({
+    queryKey: ['pointeuses-sites-lookup', effectiveEntId || 'all'],
+    queryFn: () =>
+      pointeusesApi
+        .sitesForEntreprise(effectiveEntId || undefined)
+        .catch(() => []),
+    staleTime: 60 * 1000,
+  });
+
+  const entNameById = useMemo(
+    () => Object.fromEntries(allEnts.map((e) => [String(e.id), e.nom])),
+    [allEnts]
+  );
+
+  const siteNameById = useMemo(
+    () => Object.fromEntries((sitesLookupQuery.data || []).map((s) => [String(s.id), s.nom])),
+    [sitesLookupQuery.data]
+  );
 
   const mqttHealth = useQuery({
     queryKey: ['health-detail'],
@@ -318,7 +372,20 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
     return <ErrorState message={pointeuses.error.message} onRetry={pointeuses.refetch} />;
   }
 
-  if (moduleFilter && subscribedEnts.length === 0) {
+  const rawList = rawAllDevices;
+  const allowedSiteSet =
+    isRestrictedToSites && Array.isArray(siteIds) ? new Set(siteIds.map(String)) : null;
+
+  const moduleAllDevices = rawList.filter((p) => {
+    if (moduleFilter && resolveDeviceModule(p) !== moduleFilter) return false;
+    if (allowedSiteSet && (p.site_id == null || !allowedSiteSet.has(String(p.site_id)))) return false;
+    return true;
+  });
+
+  const activeModuleDevices = moduleAllDevices.filter((p) => p.statut !== 'archive');
+  const archivedModuleDevices = moduleAllDevices.filter((p) => p.statut === 'archive');
+
+  if (moduleFilter && subscribedEnts.length === 0 && moduleAllDevices.length === 0) {
     return (
       <Card>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
@@ -341,25 +408,21 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
     );
   }
 
-  const rawList = pointeuses.data || [];
-  const subscribedEntIds = new Set(subscribedEnts.map((e) => String(e.id)));
-  const allowedSiteSet =
-    isRestrictedToSites && Array.isArray(siteIds) ? new Set(siteIds.map(String)) : null;
-
-  const list = rawList.filter((p) => {
-    if (moduleFilter) {
-      const pMod = normalizeModuleCode(p.device_type || p.type_appareil || 'biometrie') || 'biometrie';
-      if (pMod !== moduleFilter) return false;
-      if (!entreprises.isModulesLoading && p.entreprise_id && !subscribedEntIds.has(String(p.entreprise_id))) {
-        return false;
-      }
-    }
-    if (effectiveEntId && String(p.entreprise_id) !== String(effectiveEntId)) return false;
-    if (allowedSiteSet && (p.site_id == null || !allowedSiteSet.has(String(p.site_id)))) return false;
-    if (selectedSiteId && String(p.site_id) !== String(selectedSiteId)) return false;
-    if (selectedDeptId && String(p.departement_id) !== String(selectedDeptId)) return false;
+  const baseList = filter === 'archived' ? archivedModuleDevices : activeModuleDevices;
+  const list = baseList.filter((p) => {
+    if (effectiveEntId && String(p.entreprise_id || '') !== String(effectiveEntId)) return false;
+    if (selectedSiteId && String(p.site_id || '') !== String(selectedSiteId)) return false;
+    if (selectedDeptId && String(p.departement_id || '') !== String(selectedDeptId)) return false;
     return true;
   });
+
+  const activeScopedCount = activeModuleDevices.filter((p) => {
+    if (effectiveEntId && String(p.entreprise_id || '') !== String(effectiveEntId)) return false;
+    if (selectedSiteId && String(p.site_id || '') !== String(selectedSiteId)) return false;
+    if (selectedDeptId && String(p.departement_id || '') !== String(selectedDeptId)) return false;
+    return true;
+  }).length;
+  const hiddenByScopeCount = Math.max(0, activeModuleDevices.length - activeScopedCount);
 
   const onlineCount = list.filter((p) => isTerminalOnline(p)).length;
   const offlineCount = list.length - onlineCount;
@@ -375,7 +438,9 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
     if (filter === 'anomalies' && issues.length === 0) return false;
     if (search.trim()) {
       const q = search.toLowerCase();
-      const hay = `${p.nom || ''} ${p.serial || p.code_bios || ''} ${p.pairing_code || ''} ${p.entreprise_nom || ''} ${p.site_nom || ''}`.toLowerCase();
+      const entLabel = p.entreprise_nom || entNameById[String(p.entreprise_id)] || '';
+      const siteLabel = p.site_nom || siteNameById[String(p.site_id)] || '';
+      const hay = `${p.nom || ''} ${p.serial || p.code_bios || ''} ${p.pairing_code || ''} ${entLabel} ${siteLabel}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -495,10 +560,58 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
 
       <ModuleScopeBar
         entreprises={subscribedEnts}
-        allowAllEnts={!moduleFilter}
+        allowAllEnts={isGlobal || !moduleFilter}
+        defaultAllEnts={isGlobal}
         showSite
         showDept
       />
+
+      {hiddenByScopeCount > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            flexWrap: 'wrap',
+            backgroundColor: colors.infoSoft,
+            border: `1px solid ${colors.infoBorder}`,
+            color: colors.infoText,
+            borderRadius: 10,
+            padding: '8px 12px',
+            fontSize: 12.5,
+            marginBottom: 10,
+          }}
+        >
+          <span>
+            Filtre actif : <strong>{hiddenByScopeCount}</strong> autre(s){' '}
+            {isRfidMode ? 'lecteur(s) RFID' : 'pointeuse(s)'} installée(s) sur d&apos;autres
+            entreprises ou sites.
+          </span>
+          {isGlobal && (
+            <button
+              type="button"
+              onClick={() => {
+                selectEntreprise('');
+                selectSite('');
+                selectDept('');
+              }}
+              style={{
+                border: `1px solid ${colors.infoBorder}`,
+                backgroundColor: colors.card,
+                color: colors.primary,
+                borderRadius: 6,
+                padding: '4px 10px',
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Tout afficher ({activeModuleDevices.length})
+            </button>
+          )}
+        </div>
+      )}
 
       <input
         className="input"
@@ -514,11 +627,14 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
 
       <div style={{ display: 'flex', gap: 6, marginBottom: 14, flexWrap: 'wrap' }}>
         {[
-          ['all', `Toutes (${list.length})`],
-          ['online', `En ligne (${onlineCount})`],
-          ['offline', `Hors ligne (${offlineCount})`],
-          ['anomalies', `Anomalies (${anomaliesCount})`],
+          ['all', `Toutes (${activeScopedCount})`],
+          ['online', `En ligne (${filter === 'archived' ? 0 : onlineCount})`],
+          ['offline', `Hors ligne (${filter === 'archived' ? 0 : offlineCount})`],
+          ['anomalies', `Anomalies (${filter === 'archived' ? 0 : anomaliesCount})`],
           ['maintenance', 'Maintenance'],
+          ...(archivedModuleDevices.length > 0
+            ? [['archived', `Archivées (${archivedModuleDevices.length})`]]
+            : []),
         ].map(([key, label]) => (
           <button
             key={key}
@@ -527,8 +643,8 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
             style={{
               padding: '6px 12px',
               borderRadius: 8,
-              border: `1px solid ${filter === key ? (key === 'anomalies' ? colors.warning : colors.primary) : colors.border}`,
-              backgroundColor: filter === key ? (key === 'anomalies' ? colors.warning : colors.primary) : colors.card,
+              border: `1px solid ${filter === key ? (key === 'anomalies' ? colors.warning : key === 'archived' ? colors.danger : colors.primary) : colors.border}`,
+              backgroundColor: filter === key ? (key === 'anomalies' ? colors.warning : key === 'archived' ? colors.danger : colors.primary) : colors.card,
               color: filter === key ? '#fff' : colors.text,
               fontSize: 13,
               fontWeight: 600,
@@ -552,12 +668,20 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
         filtered.map((p) => {
           const online = isTerminalOnline(p);
           const maint = Boolean(p.en_maintenance || p.statut === 'maintenance' || p.mode === 'maintenance');
+          const isArchived = p.statut === 'archive';
           const lastSeen = p.last_seen || p.derniere_connexion;
           const weakWifi = p.rssi != null && Number(p.rssi) < -80;
           const pendingCount = Number(p.offline_pending || 0);
           const devIsRfid = isRfidDevice(p);
           const DeviceIcon = devIsRfid ? Radio : Cpu;
           const accent = devIsRfid ? colors.violet : colors.primary;
+          const entLabel = p.entreprise_nom || entNameById[String(p.entreprise_id)] || '';
+          const siteLabel = p.site_nom || siteNameById[String(p.site_id)] || '';
+          const modInactive =
+            Boolean(moduleFilter) &&
+            Boolean(p.entreprise_id) &&
+            !entreprises.isModulesLoading &&
+            !strictSubscribedEntIds.has(String(p.entreprise_id));
           return (
             <Card key={p.id} onClick={() => openDetail(p)} style={{ marginBottom: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
@@ -575,9 +699,9 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
                       : ''}
                     {p.bios_statut ? ` • ${devIsRfid ? 'Statut' : 'BIOS'} ${p.bios_statut}` : ''}
                   </div>
-                  {(p.entreprise_nom || p.site_nom || p.departement_nom) && (
+                  {(entLabel || siteLabel || p.departement_nom) && (
                     <div style={{ fontSize: 13, color: colors.textMuted, marginTop: 4 }}>
-                      {[p.entreprise_nom, p.site_nom, p.departement_nom].filter(Boolean).join(' • ')}
+                      {[entLabel, siteLabel, p.departement_nom].filter(Boolean).join(' • ')}
                     </div>
                   )}
                   <div style={{ fontSize: 12, color: colors.textMuted, marginTop: 4 }}>
@@ -586,8 +710,10 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
                     {!devIsRfid && p.templates != null ? ` • ${p.templates} empreinte(s)` : ''}
                     {p.rssi != null ? ` • Wi-Fi ${p.rssi} dBm` : ''}
                   </div>
-                  {(weakWifi || pendingCount > 0) && (
+                  {(weakWifi || pendingCount > 0 || p.site_id == null || modInactive) && (
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+                      {p.site_id == null && <Badge label="Site non affecté" tone="warning" />}
+                      {modInactive && <Badge label="Module non activé" tone="warning" />}
                       {weakWifi && <Badge label={`Wi-Fi faible (${p.rssi} dBm)`} tone="warning" />}
                       {pendingCount > 0 && <Badge label={`${pendingCount} pointage(s) en attente`} tone="warning" />}
                     </div>
@@ -599,6 +725,7 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
                     tone={online ? 'success' : 'danger'}
                   />
                   {maint && <Badge label="Maintenance" tone="warning" />}
+                  {isArchived && <Badge label="Archivée" tone="danger" />}
                 </div>
               </div>
             </Card>
@@ -1184,23 +1311,49 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
                     >
                       {selectedIsRfid ? 'Regénérer code' : 'Regénérer BIOS'}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmAction('delete')}
-                      style={{
-                        flex: 1,
-                        padding: 9,
-                        borderRadius: 8,
-                        border: `1px solid ${colors.dangerBorder}`,
-                        backgroundColor: colors.dangerSoft,
-                        color: colors.dangerText,
-                        fontSize: 12,
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      Révoquer / Archiver
-                    </button>
+                    {selected.statut === 'archive' ? (
+                      <button
+                        type="button"
+                        disabled={updateMutation.isPending}
+                        onClick={() =>
+                          updateMutation.mutate({
+                            id: selected.id,
+                            payload: { statut: 'actif', mode: 'normal' },
+                          })
+                        }
+                        style={{
+                          flex: 1,
+                          padding: 9,
+                          borderRadius: 8,
+                          border: `1px solid ${colors.success}`,
+                          backgroundColor: colors.successSoft,
+                          color: colors.successText,
+                          fontSize: 12,
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Réactiver
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmAction('delete')}
+                        style={{
+                          flex: 1,
+                          padding: 9,
+                          borderRadius: 8,
+                          border: `1px solid ${colors.dangerBorder}`,
+                          backgroundColor: colors.dangerSoft,
+                          color: colors.dangerText,
+                          fontSize: 12,
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Révoquer / Archiver
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

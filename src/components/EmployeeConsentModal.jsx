@@ -18,6 +18,7 @@ export default function EmployeeConsentModal({ visible, user, entLabel = '', onC
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [syncingPending, setSyncingPending] = useState(false);
   const [record, setRecord] = useState(null);
   const [editing, setEditing] = useState(false);
   const [fullName, setFullName] = useState(defaultName);
@@ -71,7 +72,7 @@ export default function EmployeeConsentModal({ visible, user, entLabel = '', onC
     setSaving(true);
     setFeedback(null);
     try {
-      const { record: saved, synced } = await saveEmployeeConsent(user, {
+      const { record: saved, synced, syncError } = await saveEmployeeConsent(user, {
         nom_complet: fullName.trim(),
         entreprise_nom: entLabel || user?.entreprise_nom || '',
         signature_data_url: sigState.dataUrl,
@@ -79,16 +80,39 @@ export default function EmployeeConsentModal({ visible, user, entLabel = '', onC
       setRecord(saved);
       setEditing(false);
       setFeedback({
-        type: 'success',
+        type: synced ? 'success' : 'warning',
         message: synced
           ? 'Consentement signé et enregistré sur le serveur.'
-          : 'Consentement signé et sauvegardé sur cet appareil.',
+          : `Consentement sauvegardé localement uniquement (synchro serveur en attente${syncError ? ` : ${syncError}` : ''}).`,
       });
       onSigned?.(saved);
     } catch (err) {
       setFeedback({ type: 'error', message: err.message || 'Impossible de sauvegarder le consentement.' });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleRetrySync = async () => {
+    setSyncingPending(true);
+    setFeedback(null);
+    try {
+      const res = await syncPendingComplianceRecords(user);
+      const updated = await fetchEmployeeConsent(user);
+      if (updated) setRecord(updated);
+      if (res.failedCount > 0) {
+        setFeedback({
+          type: 'warning',
+          message: `Synchronisation serveur impossible (${res.lastError || 'erreur réseau'}).`,
+        });
+      } else {
+        setFeedback({
+          type: 'success',
+          message: 'Consentement synchronisé avec le serveur.',
+        });
+      }
+    } finally {
+      setSyncingPending(false);
     }
   };
 
@@ -113,7 +137,15 @@ export default function EmployeeConsentModal({ visible, user, entLabel = '', onC
         </div>
 
         {feedback && (
-          <div className={`toast-banner ${feedback.type === 'error' ? 'toast-error' : 'toast-success'}`}>
+          <div
+            className={`toast-banner ${
+              feedback.type === 'error'
+                ? 'toast-error'
+                : feedback.type === 'warning'
+                  ? 'toast-warning'
+                  : 'toast-success'
+            }`}
+          >
             <span>{feedback.message}</span>
           </div>
         )}
@@ -190,6 +222,25 @@ export default function EmployeeConsentModal({ visible, user, entLabel = '', onC
                   <span>Imprimer</span>
                 </button>
               </div>
+
+              {record.synced === false && (
+                <button
+                  type="button"
+                  onClick={handleRetrySync}
+                  disabled={syncingPending}
+                  className="btn"
+                  style={{
+                    backgroundColor: colors.warningSoft,
+                    color: colors.warningText,
+                    border: `1px solid ${colors.warningBorder}`,
+                  }}
+                >
+                  <RefreshCw size={15} />
+                  <span>
+                    {syncingPending ? 'Synchronisation...' : 'Synchroniser vers le serveur maintenant'}
+                  </span>
+                </button>
+              )}
 
               <button
                 type="button"

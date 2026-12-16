@@ -1,7 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Building2, MapPin, Users, Cpu, Search, CheckSquare, Square } from 'lucide-react';
-import { createEntreprise, activerModule } from '../services/entreprises';
+import { entreprisesApi } from '../features/entreprises/api';
+import { modulesApi } from '../features/modules/api';
 import { useEntreprisesWithModules } from '../features/entreprises/hooks';
 import { useAuth } from '../hooks/useAuth';
 import { ACCESS, isAllowed } from '../config/access';
@@ -22,7 +23,6 @@ const MODULE_LABELS = {
 export default function EntreprisesScreen({ navigation }) {
   const qc = useQueryClient();
   const authCtx = useAuth();
-  const { token } = authCtx;
   const canCreateEntreprise = isAllowed(ACCESS.creerEntreprise, authCtx);
   const { selectEntreprise } = useScope();
   const entQuery = useEntreprisesWithModules();
@@ -63,20 +63,17 @@ export default function EntreprisesScreen({ navigation }) {
     }
     setSaving(true);
     try {
-      const created = await createEntreprise(
-        {
-          nom: nom.trim(),
-          adresse: adresse.trim(),
-          telephone: telephone.trim(),
-          contact: contact.trim(),
-        },
-        token
-      );
+      const created = await entreprisesApi.create({
+        nom: nom.trim(),
+        adresse: adresse.trim(),
+        telephone: telephone.trim(),
+        contact: contact.trim(),
+      });
       let activatedCodes = [];
       let failedCodes = [];
       if (created?.id && selectedModules.length > 0) {
         const results = await Promise.allSettled(
-          selectedModules.map((code) => activerModule(created.id, code, token))
+          selectedModules.map((code) => modulesApi.activate(created.id, code))
         );
         results.forEach((res, idx) => {
           const code = selectedModules[idx];

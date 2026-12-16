@@ -2,6 +2,14 @@ export function isElectronDesktop() {
   return typeof window !== 'undefined' && Boolean(window.talentsphereDesktop?.isDesktop);
 }
 
+export function isWebBrowser() {
+  return (
+    typeof window !== 'undefined' &&
+    !isElectronDesktop() &&
+    window.location?.protocol !== 'file:'
+  );
+}
+
 export function isMobilePhoneDevice() {
   if (isElectronDesktop()) return false;
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;

@@ -295,6 +295,7 @@ export async function saveEmployeeConsent(user, payload) {
 
   const empId = user?.employe_id || user?.id;
   let synced = false;
+  let syncError = '';
   if (empId) {
     try {
       const { data } = await client.post(`/api/employes/${empId}/consentement`, {
@@ -318,11 +319,14 @@ export async function saveEmployeeConsent(user, payload) {
       }
       map[key] = record;
       writeConsentMap(map);
-    } catch {
+    } catch (err) {
       synced = false;
+      syncError = err?.response?.data?.error || err?.message || 'Serveur inaccessible';
     }
+  } else {
+    syncError = 'Identifiant employé manquant pour la synchronisation serveur.';
   }
-  return { record, synced };
+  return { record, synced, syncError };
 }
 
 export function exportEmployeeConsentPDF(record) {
@@ -560,6 +564,7 @@ export async function saveInstallationPv(payload) {
   writeLocalInstallationPvs(next);
 
   let synced = false;
+  let syncError = '';
   try {
     const { data } = await client.post('/api/installations-pv', record);
     const srv = data?.pv || data;
@@ -576,19 +581,22 @@ export async function saveInstallationPv(payload) {
     }
     next = [record, ...current.filter((x) => String(x.id) !== String(record.id))];
     writeLocalInstallationPvs(next);
-  } catch {
+  } catch (err) {
     synced = false;
+    syncError = err?.response?.data?.error || err?.message || 'Serveur inaccessible';
   }
 
-  return { record, synced };
+  return { record, synced, syncError };
 }
 
 export async function syncPendingComplianceRecords(user) {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    return { consentsSynced: 0, pvsSynced: 0 };
+    return { consentsSynced: 0, pvsSynced: 0, failedCount: 0, lastError: 'Appareil hors ligne' };
   }
   let consentsSynced = 0;
   let pvsSynced = 0;
+  let failedCount = 0;
+  let lastError = '';
 
   try {
     const consentMap = readConsentMap();
@@ -606,12 +614,16 @@ export async function syncPendingComplianceRecords(user) {
         if (err?.status === 409) {
           consentMap[key] = { ...rec, synced: true };
           consentChanged = true;
+        } else {
+          failedCount += 1;
+          lastError = err?.response?.data?.error || err?.message || 'Échec synchronisation consentement';
         }
       }
     }
     if (consentChanged) writeConsentMap(consentMap);
-  } catch {
-    // ignore sync errors
+  } catch (err) {
+    failedCount += 1;
+    lastError = err?.message || 'Erreur locale consentements';
   }
 
   try {
@@ -634,15 +646,18 @@ export async function syncPendingComplianceRecords(user) {
           pvChanged = true;
         } else {
           updatedPvs.push(pv);
+          failedCount += 1;
+          lastError = err?.response?.data?.error || err?.message || 'Échec synchronisation PV';
         }
       }
     }
     if (pvChanged) writeLocalInstallationPvs(updatedPvs);
-  } catch {
-    // ignore sync errors
+  } catch (err) {
+    failedCount += 1;
+    lastError = err?.message || 'Erreur locale PV';
   }
 
-  return { consentsSynced, pvsSynced };
+  return { consentsSynced, pvsSynced, failedCount, lastError };
 }
 
 export function exportInstallationPvPDF(pv) {

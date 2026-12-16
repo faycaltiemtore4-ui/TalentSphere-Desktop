@@ -142,29 +142,126 @@ export function getMobilePlatformName() {
 }
 
 const PUBLIC_QR_URL_KEY = 'talentsphere_public_qr_url';
+export const DEFAULT_PUBLIC_QR_URL = 'https://talentsphere-desktop.onrender.com';
 const qrLoopbackAllowed = Boolean(import.meta.env.DEV || import.meta.env.VITE_QR_ALLOW_LOOPBACK === '1');
+
+export function isPrivatePreviewOrigin(origin) {
+  try {
+    const host = origin ? new URL(String(origin)).hostname : '';
+    return /^(?:ais-dev-|ais-pre-)/i.test(host);
+  } catch {
+    return false;
+  }
+}
 
 export function getPublicQrBaseUrl() {
   let current = '';
   try {
     if (typeof window !== 'undefined') {
       const saved = normalizeQrWebBase(window.localStorage?.getItem(PUBLIC_QR_URL_KEY), qrLoopbackAllowed);
-      if (saved) return saved;
-      if (!window.talentsphereDesktop) current = normalizeQrWebBase(window.location?.origin, qrLoopbackAllowed);
+      if (saved && !isPrivatePreviewOrigin(saved)) return saved;
+      if (saved && isPrivatePreviewOrigin(saved)) {
+        window.localStorage?.removeItem(PUBLIC_QR_URL_KEY);
+      }
+      if (!window.talentsphereDesktop && !isPrivatePreviewOrigin(window.location?.origin)) {
+        current = normalizeQrWebBase(window.location?.origin, qrLoopbackAllowed);
+      }
     }
-  } catch {}
-  return normalizeQrWebBase(import.meta.env.VITE_PUBLIC_WEB_URL, qrLoopbackAllowed) || current;
+  } catch { /* ignore storage access errors */ }
+  return (
+    normalizeQrWebBase(import.meta.env.VITE_PUBLIC_WEB_URL, qrLoopbackAllowed) ||
+    current ||
+    DEFAULT_PUBLIC_QR_URL
+  );
+}
+
+export function hasCustomPublicQrBaseUrl() {
+  try {
+    const saved =
+      typeof window !== 'undefined'
+        ? normalizeQrWebBase(window.localStorage?.getItem(PUBLIC_QR_URL_KEY), qrLoopbackAllowed)
+        : '';
+    return Boolean(saved && !isPrivatePreviewOrigin(saved));
+  } catch {
+    return false;
+  }
+}
+
+export function clearPublicQrBaseUrl() {
+  try {
+    window.localStorage?.removeItem(PUBLIC_QR_URL_KEY);
+  } catch {
+    /* ignore storage write errors */
+  }
+  return getPublicQrBaseUrl();
 }
 
 export function setPublicQrBaseUrl(value) {
   const clean = normalizeQrWebBase(value, qrLoopbackAllowed);
-  if (!clean) return '';
-  try { window.localStorage?.setItem(PUBLIC_QR_URL_KEY,clean); } catch {}
+  if (!clean || isPrivatePreviewOrigin(clean)) return '';
+  try { window.localStorage?.setItem(PUBLIC_QR_URL_KEY, clean); } catch { /* ignore storage write errors */ }
   return clean;
 }
 
-export function buildUniversalQrUrl(token, base) {
-  return qrWebLink(token,base || getPublicQrBaseUrl(),qrLoopbackAllowed);
+export function evaluateSiteGeofence(site, pos) {
+  const hasSiteCoords =
+    site &&
+    site.latitude != null &&
+    site.longitude != null &&
+    site.latitude !== '' &&
+    site.longitude !== '' &&
+    Number.isFinite(Number(site.latitude)) &&
+    Number.isFinite(Number(site.longitude));
+
+  if (!hasSiteCoords) {
+    return {
+      ok: false,
+      reason: 'missing_site_gps',
+      message:
+        "Vous ne pouvez pas pointer : les coordonnées GPS de ce site ne sont pas configurées. Demandez aux RH de configurer la position du site et de réimprimer le QR.",
+    };
+  }
+
+  if (!pos || !Number.isFinite(Number(pos.latitude)) || !Number.isFinite(Number(pos.longitude))) {
+    return {
+      ok: false,
+      reason: 'missing_device_gps',
+      message:
+        "Vous ne pouvez pas pointer : votre position GPS n'a pas pu être vérifiée. Activez la géolocalisation et réessayez sur site.",
+    };
+  }
+
+  const dist = haversineDistanceMeters(
+    pos.latitude,
+    pos.longitude,
+    site.latitude,
+    site.longitude
+  );
+  const rayon = Number(site.rayon_metres) > 0 ? Number(site.rayon_metres) : 100;
+  if (!Number.isFinite(dist)) {
+    return {
+      ok: false,
+      reason: 'invalid_distance',
+      message: 'Vous ne pouvez pas pointer : calcul de distance GPS impossible.',
+    };
+  }
+
+  if (dist > rayon) {
+    const siteLabel = site.nom ? `« ${site.nom} »` : 'du site';
+    return {
+      ok: false,
+      reason: 'out_of_range',
+      dist,
+      rayon,
+      message: `Vous ne pouvez pas pointer : vous n'êtes pas sur le site (${dist} m de ${siteLabel}, rayon autorisé : ${rayon} m).`,
+    };
+  }
+
+  return { ok: true, dist, rayon };
+}
+
+export function buildUniversalQrUrl(token, base, siteGeo = null) {
+  return qrWebLink(token, base || getPublicQrBaseUrl(), qrLoopbackAllowed, siteGeo);
 }
 
 export function extractRawQrToken(raw) {

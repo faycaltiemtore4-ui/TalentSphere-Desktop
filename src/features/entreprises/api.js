@@ -6,8 +6,20 @@ export const entreprisesApi = {
     const { data } = await client.get('/api/entreprises');
     return Array.isArray(data) ? data : [];
   },
+  get: async (id) => {
+    const { data } = await client.get(`/api/entreprises/${id}`);
+    return data;
+  },
   create: async (payload) => {
     const { data } = await client.post('/api/entreprises', payload);
+    return data;
+  },
+  update: async (id, payload) => {
+    const { data } = await client.put(`/api/entreprises/${id}`, payload);
+    return data;
+  },
+  archive: async (id) => {
+    const { data } = await client.delete(`/api/entreprises/${id}`);
     return data;
   },
   getPaieSettings: async (id) => {

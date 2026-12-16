@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Plus,
@@ -13,10 +13,23 @@ import {
   ChevronRight,
   Building2,
   Users,
+  KeyRound,
+  FileText,
+  Printer,
+  Copy,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { utilisateursApi } from '../api';
 import { employesApi } from '../../employes/api';
-import { resolveEmployeeLoginEmail, saveEmployeeCredential } from '../../../utils/employeeAccount';
+import {
+  resolveEmployeeLoginEmail,
+  getEmployeeLoginPreview,
+  generateTempPassword,
+  getSavedEmployeeCredentials,
+  saveEmployeeCredential,
+} from '../../../utils/employeeAccount';
+import { exportCredentialsPdf, printCredentialsSheet } from '../utils/credentialsPdf';
 import { pointeusesApi } from '../../pointeuses/api';
 import { useEntreprises } from '../../entreprises/hooks';
 import { useAuth } from '../../../hooks/useAuth';
@@ -28,151 +41,19 @@ import Card from '../../../components/ui/Card';
 import Badge from '../../../components/ui/Badge';
 import { Loading, EmptyState, ErrorState } from '../../../components/feedback/States';
 import { notify, markLocalEntityMutation } from '../../../utils/notifyBus';
+import {
+  PERM_LABELS,
+  normalizePerms,
+  extractIdsFromList,
+  ROLE_ORDER,
+  ROLE_SHORT_LABELS,
+  ROLE_DESCRIPTIONS,
+  ROLE_BADGE_STYLES,
+  getUserDisplayName,
+  sortUsersInGroup,
+  formatRoleBreakdown,
+} from '../utils/userHelpers';
 import { colors } from '../../../theme/colors';
-
-const PERM_LABELS = {
-  [PERMISSIONS.CREER_ENTREPRISE]: 'Créer une entreprise',
-  [PERMISSIONS.GERER_ENTREPRISES]: 'Gérer entreprises',
-  [PERMISSIONS.GERER_MODULES]: 'Gérer modules entreprise',
-  [PERMISSIONS.GERER_UTILISATEURS]: 'Gérer utilisateurs & droits',
-  [PERMISSIONS.CREER_COMPTES]: 'Créer des comptes',
-  [PERMISSIONS.CREER_SITES]: 'Créer des sites',
-  [PERMISSIONS.GERER_SITES]: 'Gérer sites',
-  [PERMISSIONS.GERER_DEPARTEMENTS]: 'Gérer départements',
-  [PERMISSIONS.GERER_EMPLOYES]: 'Gérer employés & enrôlement',
-  [PERMISSIONS.GERER_HORAIRES]: 'Gérer horaires',
-  [PERMISSIONS.GERER_JOURS_FERIES]: 'Gérer jours fériés',
-  [PERMISSIONS.GENERER_BIOS]: 'Générer codes BIOS',
-  [PERMISSIONS.VOIR_POINTEUSES]: 'Voir pointeuses',
-  [PERMISSIONS.GERER_POINTEUSES]: 'Gérer pointeuses',
-  [PERMISSIONS.VOIR_POINTAGES]: 'Voir pointages',
-  [PERMISSIONS.VOIR_PRESENCES]: 'Voir présences quotidiennes',
-  [PERMISSIONS.GERER_PRESENCES]: 'Gérer / justifier présences',
-  [PERMISSIONS.JUSTIFIER_MES_PRESENCES]: 'Demander une justification de mes absences',
-};
-
-function normalizePerms(raw = {}) {
-  const out = {};
-  for (const code of Object.values(PERMISSIONS)) {
-    const entry = raw[code];
-    if (entry && typeof entry === 'object') {
-      out[code] = { niveau: Number(entry.niveau ?? 0), source: entry.source || 'role' };
-    } else {
-      out[code] = { niveau: Number(entry ?? 0), source: 'role' };
-    }
-  }
-  return out;
-}
-
-function extractIdsFromList(arr = []) {
-  if (!Array.isArray(arr)) return [];
-  return arr
-    .map((item) => {
-      if (item && typeof item === 'object') {
-        return item.id ?? item.site_id ?? item.entreprise_id ?? null;
-      }
-      return item;
-    })
-    .filter((v) => v !== null && v !== undefined && v !== '')
-    .map(String);
-}
-
-const ROLE_ORDER = [
-  ROLES.SUPERADMIN,
-  ROLES.ADMIN,
-  ROLES.RH,
-  ROLES.TECHNICIEN,
-  ROLES.EMPLOYE,
-];
-
-const ROLE_SHORT_LABELS = {
-  [ROLES.SUPERADMIN]: 'Superadmin',
-  [ROLES.ADMIN]: 'Admin',
-  [ROLES.RH]: 'RH',
-  [ROLES.TECHNICIEN]: 'Tech.',
-  [ROLES.EMPLOYE]: 'Employé',
-};
-
-const ROLE_DESCRIPTIONS = {
-  [ROLES.SUPERADMIN]: 'Accès complet à toute la plateforme',
-  [ROLES.ADMIN]: 'Administration et gestion des entreprises',
-  [ROLES.RH]: 'Gestion RH, présences et employés',
-  [ROLES.TECHNICIEN]: 'Installation, pointeuses et support multi-sites',
-  [ROLES.EMPLOYE]: 'Portail personnel et pointage employé',
-};
-
-const ROLE_BADGE_STYLES = {
-  [ROLES.SUPERADMIN]: {
-    bg: colors.violetSoft,
-    border: colors.violetBorder,
-    text: colors.violetText,
-    accent: colors.violet,
-  },
-  [ROLES.ADMIN]: {
-    bg: colors.infoSoft,
-    border: colors.infoBorder,
-    text: colors.infoText,
-    accent: colors.primary,
-  },
-  [ROLES.RH]: {
-    bg: colors.warningSoft,
-    border: colors.warningBorder,
-    text: colors.warningText,
-    accent: colors.warning,
-  },
-  [ROLES.TECHNICIEN]: {
-    bg: colors.tealSoft,
-    border: colors.tealBorder,
-    text: colors.tealText,
-    accent: colors.teal,
-  },
-  [ROLES.EMPLOYE]: {
-    bg: colors.surfaceMuted,
-    border: colors.border,
-    text: colors.textMuted,
-    accent: colors.secondary,
-  },
-};
-
-function getUserDisplayName(u) {
-  return [u?.employe_prenom, u?.employe_nom].filter(Boolean).join(' ').trim();
-}
-
-function getRoleRank(role) {
-  const idx = ROLE_ORDER.indexOf(role);
-  return idx === -1 ? ROLE_ORDER.length : idx;
-}
-
-function sortUsersInGroup(items = []) {
-  return [...items].sort((a, b) => {
-    const roleDiff = getRoleRank(a.role) - getRoleRank(b.role);
-    if (roleDiff !== 0) return roleDiff;
-    const aDisabled = a.statut === 'desactive' ? 1 : 0;
-    const bDisabled = b.statut === 'desactive' ? 1 : 0;
-    if (aDisabled !== bDisabled) return aDisabled - bDisabled;
-    const entCmp = String(a.entreprise_nom || '').localeCompare(String(b.entreprise_nom || ''), 'fr');
-    if (entCmp !== 0) return entCmp;
-    const aLabel = getUserDisplayName(a) || a.email || '';
-    const bLabel = getUserDisplayName(b) || b.email || '';
-    return String(aLabel).localeCompare(String(bLabel), 'fr');
-  });
-}
-
-function formatRoleBreakdown(items = []) {
-  const counts = {};
-  for (const u of items) {
-    const r = u.role || 'autre';
-    counts[r] = (counts[r] || 0) + 1;
-  }
-  const parts = [];
-  for (const r of ROLE_ORDER) {
-    if (!counts[r]) continue;
-    const short = ROLE_SHORT_LABELS[r] || ROLE_LABELS[r] || r;
-    const label = counts[r] > 1 && r === ROLES.EMPLOYE ? 'Employés' : short;
-    parts.push(`${counts[r]} ${label}`);
-  }
-  return parts.join(' · ');
-}
 
 export default function UtilisateursScreen() {
   const qc = useQueryClient();
@@ -208,6 +89,16 @@ export default function UtilisateursScreen() {
   const [modalError, setModalError] = useState('');
   const [feedback, setFeedback] = useState(null);
 
+  const [userSubTab, setUserSubTab] = useState('accounts'); // 'accounts' | 'credentials'
+  const [credEntId, setCredEntId] = useState('');
+  const [credSiteId, setCredSiteId] = useState('');
+  const [credSearch, setCredSearch] = useState('');
+  const [showCredPasswords, setShowCredPasswords] = useState(true);
+  const [savedCredsMap, setSavedCredsMap] = useState(() => getSavedEmployeeCredentials());
+  const [resettingEmpId, setResettingEmpId] = useState('');
+  const [batchResetting, setBatchResetting] = useState(false);
+  const [copiedCredKey, setCopiedCredKey] = useState('');
+
   const [email, setEmail] = useState('');
   const [motDePasse, setMotDePasse] = useState('');
   const [role, setRole] = useState(ROLES.ADMIN);
@@ -220,6 +111,30 @@ export default function UtilisateursScreen() {
   });
 
   const entreprises = useEntreprises();
+
+  const entOptions = useMemo(() => entreprises.data || [], [entreprises.data]);
+  useEffect(() => {
+    if (credEntId && entOptions.some((e) => String(e.id) === String(credEntId))) return;
+    if (entFilter && entOptions.some((e) => String(e.id) === String(entFilter))) {
+      setCredEntId(String(entFilter));
+    } else if (ctx.user?.entreprise_id && entOptions.some((e) => String(e.id) === String(ctx.user.entreprise_id))) {
+      setCredEntId(String(ctx.user.entreprise_id));
+    } else if (entOptions.length > 0) {
+      setCredEntId(String(entOptions[0].id));
+    }
+  }, [entOptions, entFilter, credEntId, ctx.user?.entreprise_id]);
+
+  const credSitesQuery = useQuery({
+    queryKey: ['utilisateurs-cred-sites', credEntId],
+    queryFn: () => pointeusesApi.sitesForEntreprise(credEntId),
+    enabled: Boolean(userSubTab === 'credentials' && credEntId),
+  });
+
+  const credEmployesQuery = useQuery({
+    queryKey: ['utilisateurs-cred-employes', credEntId],
+    queryFn: () => employesApi.list({ entreprise_id: credEntId, statut: 'actif', limit: 500 }),
+    enabled: Boolean(userSubTab === 'credentials' && credEntId),
+  });
 
   const employeeChoices = useQuery({
     queryKey: ['utilisateurs-employes', entrepriseId],
@@ -241,9 +156,11 @@ export default function UtilisateursScreen() {
         const linkedEmp = (employeeChoices.data || []).find(
           (emp) => String(emp.id) === String(vars.employe_id || created?.employe_id || '')
         );
-        saveEmployeeCredential({
+        const nextMap = saveEmployeeCredential({
           employeId: vars.employe_id || created?.employe_id || null,
           entrepriseId: vars.entreprise_id || linkedEmp?.entreprise_id || null,
+          siteId: linkedEmp?.site_id || null,
+          matricule: linkedEmp?.matricule || '',
           fullName: linkedEmp
             ? [linkedEmp.prenom, linkedEmp.nom].filter(Boolean).join(' ')
             : '',
@@ -253,6 +170,7 @@ export default function UtilisateursScreen() {
             : null,
           password: vars.password,
         });
+        setSavedCredsMap(nextMap);
       }
       qc.invalidateQueries({ queryKey: ['utilisateurs'] });
       setModalCreate(false);
@@ -286,9 +204,10 @@ export default function UtilisateursScreen() {
     onSuccess: (res, vars) => {
       if ((vars?.payload?.role === ROLES.EMPLOYE || editUser?.role === ROLES.EMPLOYE) && vars?.payload?.password) {
         const targetEmail = res?.email || editUser?.email || '';
-        saveEmployeeCredential({
+        const nextMap = saveEmployeeCredential({
           employeId: res?.employe_id || editUser?.employe_id || null,
           entrepriseId: vars.payload.entreprise_id || res?.entreprise_id || editUser?.entreprise_id || null,
+          matricule: editUser?.employe_matricule || '',
           fullName: [editUser?.employe_prenom, editUser?.employe_nom].filter(Boolean).join(' '),
           email: targetEmail,
           shortAlias: String(targetEmail).endsWith('@employe.local')
@@ -296,6 +215,7 @@ export default function UtilisateursScreen() {
             : null,
           password: vars.payload.password,
         });
+        setSavedCredsMap(nextMap);
       }
       qc.invalidateQueries({ queryKey: ['utilisateurs'] });
       setEditUser(null);
@@ -720,6 +640,70 @@ export default function UtilisateursScreen() {
     setCollapsedMap(nextMap);
   };
 
+  const credSitesList = useMemo(() => credSitesQuery.data || [], [credSitesQuery.data]);
+  const credSiteNameMap = useMemo(
+    () => Object.fromEntries(credSitesList.map((s) => [String(s.id), s.nom])),
+    [credSitesList]
+  );
+  const selectedCredEntObj = entOptions.find((e) => String(e.id) === String(credEntId)) || null;
+  const selectedCredSiteObj = credSitesList.find((s) => String(s.id) === String(credSiteId)) || null;
+
+  const userByEmpIdMap = useMemo(() => {
+    const map = {};
+    for (const u of list) {
+      if (u.employe_id != null) map[String(u.employe_id)] = u;
+    }
+    return map;
+  }, [list]);
+
+  const credRows = useMemo(() => {
+    const rawEmps = credEmployesQuery.data || [];
+    const q = credSearch.trim().toLowerCase();
+    return rawEmps
+      .filter((emp) => {
+        if (credSiteId && String(emp.site_id || '') !== String(credSiteId)) return false;
+        return true;
+      })
+      .map((emp) => {
+        const linkedUser = userByEmpIdMap[String(emp.id)] || null;
+        const saved = savedCredsMap[String(emp.id)] || null;
+        const preview = getEmployeeLoginPreview(emp);
+        const fullName =
+          [emp.prenom, emp.nom].filter(Boolean).join(' ') || `Employé #${emp.id}`;
+        const fullEmail = linkedUser?.email || saved?.email || preview.loginEmail;
+        const shortAlias =
+          saved?.shortAlias ||
+          (String(fullEmail).endsWith('@employe.local')
+            ? String(fullEmail).replace(/@employe\.local$/i, '')
+            : preview.shortAlias);
+        const loginDisplay = shortAlias || fullEmail;
+        const siteNom =
+          emp.site_nom || credSiteNameMap[String(emp.site_id || '')] || 'Sans site';
+        return {
+          emp,
+          linkedUser,
+          fullName,
+          matricule: emp.matricule || '',
+          poste: emp.poste || '',
+          siteNom,
+          fullEmail,
+          shortAlias,
+          loginDisplay,
+          password: saved?.password || '',
+          hasAccount: Boolean(linkedUser?.id),
+        };
+      })
+      .filter((row) => {
+        if (!q) return true;
+        return [row.fullName, row.matricule, row.poste, row.siteNom, row.loginDisplay, row.fullEmail]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+          .includes(q);
+      })
+      .sort((a, b) => a.fullName.localeCompare(b.fullName, 'fr'));
+  }, [credEmployesQuery.data, credSiteId, credSearch, userByEmpIdMap, savedCredsMap, credSiteNameMap]);
+
   if (users.isLoading) return <Loading />;
   if (users.error) return <ErrorState message={users.error.message} onRetry={users.refetch} />;
 
@@ -927,52 +911,532 @@ export default function UtilisateursScreen() {
     );
   };
 
+  const handleGenerateEmployeePassword = async (row, { silent = false } = {}) => {
+    const emp = row.emp;
+    const newPwd = generateTempPassword();
+    if (!silent) setResettingEmpId(String(emp.id));
+    try {
+      let finalEmail = row.fullEmail;
+      if (row.linkedUser?.id) {
+        const updated = await utilisateursApi.update(row.linkedUser.id, { password: newPwd });
+        if (updated?.email) finalEmail = updated.email;
+      } else {
+        const resolved = resolveEmployeeLoginEmail(emp);
+        const created = await utilisateursApi.create({
+          email: resolved.loginEmail,
+          password: newPwd,
+          role: ROLES.EMPLOYE,
+          entreprise_id: emp.entreprise_id || credEntId || undefined,
+          employe_id: emp.id,
+        });
+        finalEmail = created?.email || resolved.loginEmail;
+      }
+      const nextMap = saveEmployeeCredential({
+        employeId: emp.id,
+        entrepriseId: emp.entreprise_id || credEntId || null,
+        siteId: emp.site_id || null,
+        siteNom: row.siteNom,
+        matricule: emp.matricule || '',
+        fullName: row.fullName,
+        email: finalEmail,
+        shortAlias: String(finalEmail).endsWith('@employe.local')
+          ? String(finalEmail).replace(/@employe\.local$/i, '')
+          : row.shortAlias,
+        password: newPwd,
+      });
+      setSavedCredsMap(nextMap);
+      qc.invalidateQueries({ queryKey: ['utilisateurs'] });
+      if (!silent) {
+        setFeedback({ type: 'success', message: `Mot de passe généré pour ${row.fullName}` });
+      }
+      return true;
+    } catch (err) {
+      if (!silent) {
+        setFeedback({
+          type: 'error',
+          message: err?.message || `Impossible de générer le mot de passe pour ${row.fullName}`,
+        });
+      }
+      return false;
+    } finally {
+      if (!silent) setResettingEmpId('');
+    }
+  };
+
+  const handleBatchGenerateMissingPasswords = async () => {
+    const missing = credRows.filter((r) => !r.password);
+    if (missing.length === 0) return;
+    setBatchResetting(true);
+    let okCount = 0;
+    try {
+      for (const row of missing) {
+        const ok = await handleGenerateEmployeePassword(row, { silent: true });
+        if (ok) okCount += 1;
+      }
+      setFeedback({
+        type: okCount > 0 ? 'success' : 'error',
+        message:
+          okCount > 0
+            ? `${okCount} mot(s) de passe temporaire(s) généré(s) et prêt(s) pour export PDF.`
+            : 'Aucun mot de passe n’a pu être généré.',
+      });
+    } finally {
+      setBatchResetting(false);
+    }
+  };
+
+  const copyCredentialText = async (key, text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedCredKey(key);
+      setTimeout(() => setCopiedCredKey(''), 1800);
+    } catch {
+      setFeedback({ type: 'error', message: 'Copie impossible dans ce navigateur' });
+    }
+  };
+
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 14, color: colors.textMuted, fontVariantNumeric: 'tabular-nums' }}>
-          {filteredUsers.length} / {list.length} utilisateur(s)
-        </span>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={() => users.refetch()}
-            title="Actualiser"
-            disabled={users.isRefetching}
-          >
-            <RefreshCw
-              size={16}
-              style={users.isRefetching ? { animation: 'spin 0.8s linear infinite' } : undefined}
-            />
-          </button>
-          {canCreateUser && (
+      <div
+        style={{
+          display: 'flex',
+          gap: 8,
+          marginBottom: 14,
+          padding: 4,
+          borderRadius: 10,
+          backgroundColor: colors.surfaceMuted,
+          border: `1px solid ${colors.border}`,
+        }}
+      >
+        {[
+          ['accounts', 'Comptes utilisateurs'],
+          ['credentials', 'Identifiants employés par site'],
+        ].map(([tabKey, label]) => {
+          const active = userSubTab === tabKey;
+          return (
             <button
+              key={tabKey}
               type="button"
               onClick={() => {
-                setModalError('');
-                setModalCreate(true);
+                setUserSubTab(tabKey);
+                if (tabKey === 'credentials') {
+                  setSavedCredsMap(getSavedEmployeeCredentials());
+                }
               }}
               style={{
-                backgroundColor: colors.primary,
-                color: '#fff',
-                border: 'none',
-                borderRadius: 8,
-                padding: '8px 12px',
-                fontWeight: 600,
-                fontSize: 13,
+                flex: 1,
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: 5,
+                justifyContent: 'center',
+                gap: 6,
+                padding: '9px 12px',
+                borderRadius: 8,
+                border: 'none',
+                backgroundColor: active ? colors.primary : 'transparent',
+                color: active ? '#fff' : colors.text,
+                fontSize: 13,
+                fontWeight: 700,
                 cursor: 'pointer',
               }}
             >
-              <Plus size={15} />
-              <span>Nouvel utilisateur</span>
+              {tabKey === 'accounts' ? <Users size={15} /> : <KeyRound size={15} />}
+              <span>{label}</span>
             </button>
+          );
+        })}
+      </div>
+
+      {userSubTab === 'credentials' ? (
+        <div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+            {entOptions.length > 0 && (
+              <select
+                className="input"
+                value={credEntId}
+                onChange={(e) => {
+                  setCredEntId(e.target.value);
+                  setCredSiteId('');
+                }}
+                style={{ marginBottom: 0, flex: 1, minWidth: 190 }}
+              >
+                {entOptions.map((ent) => (
+                  <option key={ent.id} value={ent.id}>
+                    {ent.nom}
+                  </option>
+                ))}
+              </select>
+            )}
+            <select
+              className="input"
+              value={credSiteId}
+              onChange={(e) => setCredSiteId(e.target.value)}
+              style={{ marginBottom: 0, flex: 1, minWidth: 190 }}
+            >
+              <option value="">Tous les sites de l&apos;entreprise</option>
+              {credSitesList.map((st) => (
+                <option key={st.id} value={st.id}>
+                  {st.nom}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
+            <div style={{ position: 'relative', flex: 1, minWidth: 200 }}>
+              <Search
+                size={14}
+                color={colors.textMuted}
+                style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }}
+              />
+              <input
+                className="input"
+                placeholder="Rechercher employé, matricule, identifiant..."
+                value={credSearch}
+                onChange={(e) => setCredSearch(e.target.value)}
+                style={{ marginBottom: 0, paddingLeft: 30 }}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowCredPasswords((v) => !v)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                padding: '9px 11px',
+                borderRadius: 8,
+                border: `1px solid ${colors.border}`,
+                backgroundColor: colors.card,
+                color: colors.text,
+                fontSize: 12.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              {showCredPasswords ? <EyeOff size={14} /> : <Eye size={14} />}
+              <span>{showCredPasswords ? 'Masquer MdP' : 'Afficher MdP'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={credRows.length === 0}
+              onClick={() =>
+                exportCredentialsPdf({
+                  entrepriseNom: selectedCredEntObj?.nom || '',
+                  siteNom: selectedCredSiteObj?.nom || 'Tous les sites',
+                  rows: credRows,
+                })
+              }
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                padding: '9px 12px',
+                borderRadius: 8,
+                border: `1px solid ${colors.dangerBorder}`,
+                backgroundColor: colors.dangerSoft,
+                color: colors.dangerText,
+                fontSize: 12.5,
+                fontWeight: 700,
+                cursor: credRows.length === 0 ? 'not-allowed' : 'pointer',
+                opacity: credRows.length === 0 ? 0.5 : 1,
+              }}
+            >
+              <FileText size={14} />
+              <span>Exporter PDF</span>
+            </button>
+            <button
+              type="button"
+              disabled={credRows.length === 0}
+              onClick={() =>
+                printCredentialsSheet({
+                  entrepriseNom: selectedCredEntObj?.nom || '',
+                  siteNom: selectedCredSiteObj?.nom || 'Tous les sites',
+                  rows: credRows,
+                })
+              }
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                padding: '9px 12px',
+                borderRadius: 8,
+                border: `1px solid ${colors.primary}`,
+                backgroundColor: colors.accentSurface,
+                color: colors.primary,
+                fontSize: 12.5,
+                fontWeight: 700,
+                cursor: credRows.length === 0 ? 'not-allowed' : 'pointer',
+                opacity: credRows.length === 0 ? 0.5 : 1,
+              }}
+            >
+              <Printer size={14} />
+              <span>Imprimer</span>
+            </button>
+          </div>
+
+          <div
+            style={{
+              padding: '9px 12px',
+              borderRadius: 10,
+              backgroundColor: colors.infoSoft,
+              border: `1px solid ${colors.infoBorder}`,
+              color: colors.infoText,
+              fontSize: 12,
+              lineHeight: '17px',
+              marginBottom: 12,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 10,
+              flexWrap: 'wrap',
+            }}
+          >
+            <span>
+              Les identifiants et mots de passe créés ou réinitialisés durant votre session apparaissent directement devant chaque employé du site. Pour les comptes anciens (mot de passe chiffré sur le serveur), cliquez sur <strong>Nouveau MdP</strong>.
+            </span>
+            {canWriteUsers && credRows.some((r) => !r.password) && (
+              <button
+                type="button"
+                disabled={batchResetting}
+                onClick={handleBatchGenerateMissingPasswords}
+                style={{
+                  padding: '6px 10px',
+                  borderRadius: 7,
+                  border: 'none',
+                  backgroundColor: colors.primary,
+                  color: '#fff',
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  cursor: batchResetting ? 'wait' : 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {batchResetting
+                  ? 'Génération...'
+                  : `Générer MdP manquants (${credRows.filter((r) => !r.password).length})`}
+              </button>
+            )}
+          </div>
+
+          {feedback && (
+            <div className={`toast-banner ${feedback.type === 'error' ? 'toast-error' : 'toast-success'}`}>
+              <span>{feedback.message}</span>
+              <button
+                type="button"
+                onClick={() => setFeedback(null)}
+                style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', fontWeight: 700 }}
+              >
+                ✕
+              </button>
+            </div>
+          )}
+
+          {credEmployesQuery.isLoading ? (
+            <Loading />
+          ) : credRows.length === 0 ? (
+            <EmptyState message="Aucun employé trouvé pour ce site." />
+          ) : (
+            <Card style={{ padding: 0, overflow: 'hidden' }}>
+              <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+                <table
+                  style={{
+                    width: '100%',
+                    borderCollapse: 'collapse',
+                    minWidth: 660,
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  <thead>
+                    <tr
+                      style={{
+                        borderBottom: `1px solid ${colors.border}`,
+                        backgroundColor: colors.surfaceMuted,
+                        textAlign: 'left',
+                        fontSize: 12,
+                        fontWeight: 700,
+                        color: colors.textMuted,
+                      }}
+                    >
+                      <th style={{ padding: '10px 12px' }}>Employé</th>
+                      <th style={{ padding: '10px 10px' }}>Site</th>
+                      <th style={{ padding: '10px 10px' }}>Identifiant</th>
+                      <th style={{ padding: '10px 10px' }}>Mot de passe</th>
+                      <th style={{ padding: '10px 12px', textAlign: 'right' }}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {credRows.map((row) => {
+                      const empKey = String(row.emp.id);
+                      const isBusy = resettingEmpId === empKey;
+                      return (
+                        <tr
+                          key={empKey}
+                          style={{
+                            borderBottom: `1px solid ${colors.border}`,
+                            fontSize: 13,
+                            color: colors.text,
+                          }}
+                        >
+                          <td style={{ padding: '10px 12px' }}>
+                            <div style={{ fontWeight: 700 }}>{row.fullName}</div>
+                            <div style={{ fontSize: 11.5, color: colors.textMuted }}>
+                              {[row.matricule || null, row.poste || null].filter(Boolean).join(' • ') || 'Employé'}
+                            </div>
+                          </td>
+                          <td style={{ padding: '10px 10px', color: colors.textMuted, fontSize: 12.5 }}>
+                            {row.siteNom}
+                          </td>
+                          <td style={{ padding: '10px 10px' }}>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                              <code
+                                style={{
+                                  fontSize: 12.5,
+                                  fontWeight: 700,
+                                  padding: '2px 6px',
+                                  borderRadius: 5,
+                                  backgroundColor: colors.surfaceMuted,
+                                }}
+                              >
+                                {row.loginDisplay}
+                              </code>
+                              <button
+                                type="button"
+                                title="Copier l'identifiant"
+                                onClick={() => copyCredentialText(`id-${empKey}`, row.loginDisplay)}
+                                style={{
+                                  background: 'none',
+                                  border: 'none',
+                                  padding: 3,
+                                  cursor: 'pointer',
+                                  color: copiedCredKey === `id-${empKey}` ? colors.success : colors.textMuted,
+                                }}
+                              >
+                                <Copy size={13} />
+                              </button>
+                            </div>
+                            {row.shortAlias && row.fullEmail && row.shortAlias !== row.fullEmail && (
+                              <div style={{ fontSize: 11, color: colors.textMuted, marginTop: 2 }}>
+                                {row.fullEmail}
+                              </div>
+                            )}
+                          </td>
+                          <td style={{ padding: '10px 10px' }}>
+                            {row.password ? (
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                <code
+                                  style={{
+                                    fontSize: 12.5,
+                                    fontWeight: 700,
+                                    padding: '2px 6px',
+                                    borderRadius: 5,
+                                    backgroundColor: colors.successSoft,
+                                    color: colors.successText,
+                                  }}
+                                >
+                                  {showCredPasswords ? row.password : '••••••••••'}
+                                </code>
+                                <button
+                                  type="button"
+                                  title="Copier le mot de passe"
+                                  onClick={() => copyCredentialText(`pwd-${empKey}`, row.password)}
+                                  style={{
+                                    background: 'none',
+                                    border: 'none',
+                                    padding: 3,
+                                    cursor: 'pointer',
+                                    color: copiedCredKey === `pwd-${empKey}` ? colors.success : colors.textMuted,
+                                  }}
+                                >
+                                  <Copy size={13} />
+                                </button>
+                              </div>
+                            ) : (
+                              <span style={{ fontSize: 12, color: colors.textMuted }}>
+                                {row.hasAccount ? 'Chiffré (session antérieure)' : 'Compte non créé'}
+                              </span>
+                            )}
+                          </td>
+                          <td style={{ padding: '10px 12px', textAlign: 'right' }}>
+                            {canWriteUsers && (
+                              <button
+                                type="button"
+                                disabled={isBusy || batchResetting}
+                                onClick={() => handleGenerateEmployeePassword(row)}
+                                style={{
+                                  padding: '5px 9px',
+                                  borderRadius: 6,
+                                  border: `1px solid ${colors.border}`,
+                                  backgroundColor: colors.surfaceMuted,
+                                  color: colors.text,
+                                  fontSize: 11.5,
+                                  fontWeight: 700,
+                                  cursor: isBusy ? 'wait' : 'pointer',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {isBusy
+                                  ? '...'
+                                  : row.hasAccount
+                                    ? 'Nouveau MdP'
+                                    : 'Créer accès'}
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
           )}
         </div>
-      </div>
+      ) : (
+        <>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 14, color: colors.textMuted, fontVariantNumeric: 'tabular-nums' }}>
+              {filteredUsers.length} / {list.length} utilisateur(s)
+            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => users.refetch()}
+                title="Actualiser"
+                disabled={users.isRefetching}
+              >
+                <RefreshCw
+                  size={16}
+                  style={users.isRefetching ? { animation: 'spin 0.8s linear infinite' } : undefined}
+                />
+              </button>
+              {canCreateUser && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalError('');
+                    setModalCreate(true);
+                  }}
+                  style={{
+                    backgroundColor: colors.primary,
+                    color: '#fff',
+                    border: 'none',
+                    borderRadius: 8,
+                    padding: '8px 12px',
+                    fontWeight: 600,
+                    fontSize: 13,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <Plus size={15} />
+                  <span>Nouvel utilisateur</span>
+                </button>
+              )}
+            </div>
+          </div>
 
       {/* Barre Recherche & Filtres */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
@@ -1248,6 +1712,8 @@ export default function UtilisateursScreen() {
             );
           })}
         </div>
+      )}
+        </>
       )}
 
       {modalCreate && (

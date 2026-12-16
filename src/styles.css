@@ -431,6 +431,12 @@ body,
   border: 1px solid var(--ts-success-border);
 }
 
+.toast-warning {
+  background-color: var(--ts-warning-soft);
+  color: var(--ts-warning-text);
+  border: 1px solid var(--ts-warning-border);
+}
+
 @media (min-width: 768px) {
   .mobile-frame {
     max-width: 1080px;

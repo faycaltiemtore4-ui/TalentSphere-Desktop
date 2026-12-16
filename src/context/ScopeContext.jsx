@@ -95,7 +95,7 @@ export function useScope() {
   return useContext(ScopeContext);
 }
 
-export function useResolvedEntId(entreprises = [], { allowAll = false } = {}) {
+export function useResolvedEntId(entreprises = [], { allowAll = false, defaultAll = false } = {}) {
   const { selectedEntId, entExplicitlyAll } = useScope();
 
   return useMemo(() => {
@@ -108,9 +108,9 @@ export function useResolvedEntId(entreprises = [], { allowAll = false } = {}) {
     if (selectedEntId && entreprises.some((e) => String(e.id) === String(selectedEntId))) {
       return String(selectedEntId);
     }
-    if (allowAll && entExplicitlyAll) {
+    if (allowAll && (entExplicitlyAll || defaultAll)) {
       return '';
     }
     return pickLatestEnterpriseId(entreprises);
-  }, [entreprises, selectedEntId, entExplicitlyAll, allowAll]);
+  }, [entreprises, selectedEntId, entExplicitlyAll, allowAll, defaultAll]);
 }

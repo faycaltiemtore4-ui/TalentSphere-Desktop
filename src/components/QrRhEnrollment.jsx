@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import client from '../services/http/client';
-import { getOrCreateDeviceId, saveEnrolledMobileInfo, buildUniversalQrUrl } from '../utils/deviceGeo';
+import { getOrCreateDeviceId, saveEnrolledMobileInfo, buildUniversalQrUrl, getPublicQrBaseUrl } from '../utils/deviceGeo';
 
 const base = '/api/qr-enrolements';
 const sessionKey = 'ts_qr_enrol_pending';
@@ -15,7 +15,7 @@ function savePending(value) {
   } catch { /* current tab continues in memory */ }
 }
 
-export function QrRhEmployee({ parsed, onDone }) {
+export function QrRhEmployee({ parsed, onDone, onFallback }) {
   const [deviceId] = useState(getOrCreateDeviceId);
   const [pending, setPending] = useState(() => {
     const saved = loadPending();
@@ -30,6 +30,11 @@ export function QrRhEmployee({ parsed, onDone }) {
       const next = { ...data, token: parsed.raw };
       savePending(next);
       setPending(next);
+    },
+    onError: (err) => {
+      if (onFallback && [401, 403, 404, 405, 501].includes(err?.status)) {
+        onFallback();
+      }
     },
   });
   const claim = useMutation({
@@ -49,7 +54,7 @@ export function QrRhEmployee({ parsed, onDone }) {
   });
   const copyLink = async () => {
     try {
-      const url = buildUniversalQrUrl(parsed.raw, window.location.origin);
+      const url = buildUniversalQrUrl(parsed.raw, getPublicQrBaseUrl());
       if (!url) throw new Error();
       await navigator.clipboard.writeText(url);
       setNotice('Lien copié. Collez-le dans votre navigateur habituel.');
