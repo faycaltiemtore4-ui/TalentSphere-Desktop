@@ -45,6 +45,7 @@ function readIncomingQrParam() {
 export default function RootNavigator() {
   const { isLoading, isAuthenticated, token, user } = useAuth();
   const [onboardingSeen, setOnboardingSeen] = useState(() => hasSeenAppOnboarding());
+<<<<<<< HEAD
   const [pendingExternalQr, setPendingExternalQr] = useState(() => readIncomingQrParam());
   const authed = Boolean(user && (isAuthenticated || token));
 
@@ -60,6 +61,11 @@ export default function RootNavigator() {
 
 
   useEffect(() => {
+=======
+  const authed = Boolean(user && (isAuthenticated || token));
+
+  useEffect(() => {
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
     if (!authed) return undefined;
     syncPendingComplianceRecords(user).catch(() => {});
     const onOnline = () => {
@@ -68,6 +74,7 @@ export default function RootNavigator() {
     window.addEventListener('online', onOnline);
     return () => window.removeEventListener('online', onOnline);
   }, [authed, user]);
+<<<<<<< HEAD
 
   const clearPendingExternalQr = () => {
     try {
@@ -90,6 +97,11 @@ export default function RootNavigator() {
     );
   }
 
+=======
+
+  if (isLoading) return <SplashScreen />;
+
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
   if (!authed) {
     if (!onboardingSeen) {
       return (

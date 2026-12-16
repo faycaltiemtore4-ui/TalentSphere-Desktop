@@ -43,7 +43,11 @@ function getPointeuseKey(p) {
   return String(p?.id ?? getPointeuseSerial(p));
 }
 
+<<<<<<< HEAD
 export default function PointagesScreen({ defaultMethode = '', onNavigateAdmin }) {
+=======
+export default function PointagesScreen({ defaultMethode = '' }) {
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
   const { t } = useI18n();
   const qc = useQueryClient();
   const { user } = useAuth();
@@ -713,6 +717,7 @@ export default function PointagesScreen({ defaultMethode = '', onNavigateAdmin }
         ))}
       </div>
 
+<<<<<<< HEAD
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
           <button
@@ -765,6 +770,30 @@ export default function PointagesScreen({ defaultMethode = '', onNavigateAdmin }
           {viewMode === 'paired'
             ? `${pairedSessions.length} session(s) · ${closedSessionsCount} complète(s) · ${openSessionsCount} en cours`
             : `${filtered.length}`}
+=======
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+        <button
+          type="button"
+          onClick={() => {
+            setRetardOnly((v) => !v);
+            setPage(1);
+          }}
+          style={{
+            padding: '6px 12px',
+            borderRadius: 8,
+            border: `1px solid ${retardOnly ? colors.warning : colors.border}`,
+            backgroundColor: retardOnly ? colors.warning : colors.card,
+            color: retardOnly ? '#fff' : colors.text,
+            fontSize: 13,
+            fontWeight: 600,
+            cursor: 'pointer',
+          }}
+        >
+          {t('pointages.lateOnly')} ({retardsCount})
+        </button>
+        <span style={{ fontSize: 13, color: colors.textMuted }}>
+          {filtered.length}
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
         </span>
       </div>
 
@@ -837,6 +866,7 @@ export default function PointagesScreen({ defaultMethode = '', onNavigateAdmin }
 
       {visible.length === 0 ? (
         <EmptyState message={t('pointages.noScans')} />
+<<<<<<< HEAD
       ) : viewMode === 'paired' ? (
         <PairedPointagesTable
           sessions={visible}
@@ -847,6 +877,8 @@ export default function PointagesScreen({ defaultMethode = '', onNavigateAdmin }
           onSelectSession={setSelectedSession}
           emptyMessage={t('pointages.noScans')}
         />
+=======
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
       ) : (
         visible.map((pt, idx) => {
           const { date, time } = formatDateTime(pt.date || pt.date_heure || pt.horodatage || pt.cree_le);

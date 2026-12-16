@@ -15,8 +15,11 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../../hooks/useAuth';
 import { authApi } from '../api';
+<<<<<<< HEAD
 import { employesApi } from '../../employes/api';
 import { pointagesApi } from '../../pointages/api';
+=======
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
 import {
   resolveLoginCandidates,
   getLastLoginIdentifier,
@@ -165,6 +168,7 @@ export default function LoginScreen({ onShowOnboarding }) {
     }
   };
 
+<<<<<<< HEAD
   const handleQrScanned = async (rawCode) => {
     setQrScannerOpen(false);
     const parsed = parseQrPayload(rawCode);
@@ -274,6 +278,8 @@ export default function LoginScreen({ onShowOnboarding }) {
     }
   };
 
+=======
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
   return (
     <KeyboardAvoidingView
       style={s.safe}
@@ -367,6 +373,7 @@ export default function LoginScreen({ onShowOnboarding }) {
         </TouchableOpacity>
 
         <TouchableOpacity
+<<<<<<< HEAD
           style={{
             marginTop: 12,
             paddingVertical: 11,
@@ -401,6 +408,8 @@ export default function LoginScreen({ onShowOnboarding }) {
         )}
 
         <TouchableOpacity
+=======
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
           style={{ marginTop: 10, paddingVertical: 6, alignItems: 'center' }}
           onPress={openResetModal}
           activeOpacity={0.7}
@@ -437,6 +446,7 @@ export default function LoginScreen({ onShowOnboarding }) {
         </TouchableOpacity>
       </View>
       <PrivacyPolicyModal visible={privacyOpen} onClose={() => setPrivacyOpen(false)} />
+<<<<<<< HEAD
       <QrCameraScannerModal
         visible={qrScannerOpen}
         title="Scanner QR TalentSphere"
@@ -452,6 +462,8 @@ export default function LoginScreen({ onShowOnboarding }) {
         onScan={handleQrScanned}
         onClose={() => setQrScannerOpen(false)}
       />
+=======
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
       <Modal
         visible={resetOpen}
         transparent

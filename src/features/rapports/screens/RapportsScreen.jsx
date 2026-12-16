@@ -346,8 +346,12 @@ export default function RapportsScreen() {
 
   useEffect(() => {
     if (!paieSettingsQuery.data || employeeSelf) return;
+<<<<<<< HEAD
     const raw = paieSettingsQuery.data;
     const d = { ...raw, ...(raw.settings_json || {}) };
+=======
+    const d = paieSettingsQuery.data;
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
     setPayrollSettings((prev) => {
       const merged = {
         ...prev,
@@ -365,8 +369,12 @@ export default function RapportsScreen() {
     for (const ent of entList) {
       const base = getEnterpriseRhSettings(ent.id, ent);
       if (entrepriseId && String(ent.id) === String(entrepriseId) && paieSettingsQuery.data) {
+<<<<<<< HEAD
         const rawSrv = paieSettingsQuery.data;
         const srv = { ...rawSrv, ...(rawSrv.settings_json || {}) };
+=======
+        const srv = paieSettingsQuery.data;
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
         out[String(ent.id)] = {
           ...base,
           ...(srv.devise ? { devise: srv.devise } : {}),

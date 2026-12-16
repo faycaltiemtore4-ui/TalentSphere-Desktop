@@ -48,7 +48,10 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
   const qc = useQueryClient();
   const { user } = useAuth();
   const isSuperAdmin = user?.role === ROLES.SUPERADMIN;
+<<<<<<< HEAD
   const isGlobal = [ROLES.SUPERADMIN, ROLES.TECHNICIEN].includes(user?.role);
+=======
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
   const canWritePointeuses = usePermission(PERMISSIONS.GERER_POINTEUSES, NIVEAU.ECRITURE);
   const canSignPv = isSuperAdmin || user?.role === ROLES.TECHNICIEN;
   const isRfidMode = moduleFilter === 'rfid';

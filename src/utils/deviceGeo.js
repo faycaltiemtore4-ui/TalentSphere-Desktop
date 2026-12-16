@@ -141,6 +141,7 @@ export function getMobilePlatformName() {
   return 'web';
 }
 
+<<<<<<< HEAD
 const PUBLIC_QR_URL_KEY = 'talentsphere_public_qr_url';
 const qrLoopbackAllowed = Boolean(import.meta.env.DEV || import.meta.env.VITE_QR_ALLOW_LOOPBACK === '1');
 
@@ -196,6 +197,8 @@ export function extractRawQrToken(raw) {
   return txt;
 }
 
+=======
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
 export function buildSiteQrPayload(site) {
   return `TSQR|${site.entreprise_id || ''}|${site.id}`;
 }

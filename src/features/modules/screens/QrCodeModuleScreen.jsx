@@ -736,7 +736,11 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
           saveLocal: true,
           payload: {
             device_id: deviceId,
+<<<<<<< HEAD
             qr_token: parsed.raw || code,
+=======
+            qr_token: code,
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
             platform: mobilePlatform,
             entreprise_id: parsed.entreprise_id || targetEntId || undefined,
           },
@@ -873,7 +877,11 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
         saveLocal: true,
         payload: {
           device_id: deviceId,
+<<<<<<< HEAD
           qr_token: parsedQr.raw || scannedQrValue.trim(),
+=======
+          qr_token: scannedQrValue.trim(),
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
           platform: mobilePlatform,
           entreprise_id: parsedQr.entreprise_id || targetEntId || undefined,
         },
@@ -917,10 +925,15 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
         }
       }
 
+<<<<<<< HEAD
       let qrTokenToSend = parsedQr.raw || scannedQrValue.trim();
       if (!parsedQr.signed) {
         if (scannedQrValue.trim()) throw new Error("Ancien QR non signé. Demandez une nouvelle affiche.");
         qrTokenToSend = "";
+=======
+      let qrTokenToSend = scannedQrValue.trim();
+      if (!qrTokenToSend) {
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
         try {
           const signedRes = await pointeusesApi.getSiteQrToken(matchedSite.id);
           qrTokenToSend = signedRes?.qr_token || '';
@@ -928,7 +941,11 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
           qrTokenToSend = '';
         }
       }
+<<<<<<< HEAD
       if (!qrTokenToSend) throw new Error("QR de site indisponible. Réessayez avant de pointer.");
+=======
+      if (!qrTokenToSend) qrTokenToSend = buildSiteQrPayload(matchedSite);
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
 
       clockMutation.mutate({
         methode: 'qrcode',
@@ -1116,7 +1133,10 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
               <SiteQrCard
                 key={site.id}
                 site={site}
+<<<<<<< HEAD
                 publicBaseUrl={publicQrUrl}
+=======
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
                 onDownloadPoster={handleDownloadPoster}
                 onPrintPoster={handlePrintPoster}
                 onCopy={copyPayload}
@@ -1683,15 +1703,24 @@ function EmployeeMobileEnrollSection({
   });
 
   const empQrPayload = selectedEmp
+<<<<<<< HEAD
     ? (Date.parse(selectedEmpQrQuery.data?.expires_at) > Date.now() ? selectedEmpQrQuery.data?.qr_token : "")
     : '';
   const empQrUrl = empQrPayload ? buildUniversalQrUrl(empQrPayload, publicBaseUrl) : '';
+=======
+    ? selectedEmpQrQuery.data?.qr_token || buildEmployeeEnrollQrPayload(selectedEmp, targetEntId)
+    : '';
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
   const empQrExpiresAt = selectedEmpQrQuery.data?.expires_at || null;
 
   return (
     <div>
       <div style={{ fontSize: 13, color: colors.textMuted, marginBottom: 10 }}>
+<<<<<<< HEAD
         Sélectionnez un employé pour afficher son <strong>QR Code d&apos;inscription signé</strong>. L&apos;employé peut le scanner avec <strong>Google Lens</strong>, sa <strong>caméra</strong> ou l&apos;application TalentSphere pour lier son smartphone.
+=======
+        Sélectionnez un employé pour afficher son <strong>QR Code d&apos;inscription signé</strong>. L&apos;employé ouvre son application mobile et scanne ce QR Code avec sa caméra pour lier son smartphone sans consommer de minutes MQTT.
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
       </div>
 
       <input
@@ -1776,7 +1805,11 @@ function EmployeeMobileEnrollSection({
                       QR Code personnel à scanner par l&apos;employé
                     </div>
                     <div style={{ fontSize: 12, color: colors.textMuted, marginBottom: 6, lineHeight: '18px' }}>
+<<<<<<< HEAD
                       Demandez à {[emp.prenom, emp.nom].filter(Boolean).join(' ')} de scanner ce QR Code depuis <strong>Google Lens</strong>, la caméra du téléphone ou TalentSphere.
+=======
+                      Demandez à {[emp.prenom, emp.nom].filter(Boolean).join(' ')} de scanner ce QR Code depuis son application mobile (onglet <strong>Pointer → Lier mon appareil</strong>).
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
                     </div>
                     {empQrExpiresAt && (
                       <div style={{ fontSize: 11, color: colors.tealText, marginBottom: 6 }}>
@@ -2001,17 +2034,27 @@ function EmployeeMobileEnrollSection({
   );
 }
 
+<<<<<<< HEAD
 function SiteQrCard({ site, publicBaseUrl, onDownloadPoster, onPrintPoster, onCopy }) {
+=======
+function SiteQrCard({ site, onDownloadPoster, onPrintPoster, onCopy }) {
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
   const qrQuery = useQuery({
     queryKey: ['site-qr-token', site.id],
     queryFn: () => pointeusesApi.getSiteQrToken(site.id),
     enabled: Boolean(site?.id),
     staleTime: 60 * 60 * 1000,
   });
+<<<<<<< HEAD
   const payload = Date.parse(qrQuery.data?.expires_at) > Date.now() ? qrQuery.data?.qr_token || "" : "";
   const qrUrl = payload ? buildUniversalQrUrl(payload, publicBaseUrl) : "";
   const expiresAt = qrQuery.data?.expires_at || null;
   const isSigned = Boolean(payload);
+=======
+  const payload = qrQuery.data?.qr_token || buildSiteQrPayload(site);
+  const expiresAt = qrQuery.data?.expires_at || null;
+  const isSigned = Boolean(qrQuery.data?.qr_token);
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
   const hasGps =
     site.latitude != null &&
     site.longitude != null &&
@@ -2023,7 +2066,11 @@ function SiteQrCard({ site, publicBaseUrl, onDownloadPoster, onPrintPoster, onCo
   return (
     <Card style={{ marginBottom: 12 }}>
       <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
+<<<<<<< HEAD
         {qrUrl ? <RealQrCode value={qrUrl} size={140} level="M" /> : <span role="status">QR indisponible : vérifiez le lien Web HTTPS ou actualisez le code.</span>}
+=======
+        <RealQrCode value={payload} size={140} />
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
         <div style={{ flex: 1, minWidth: 200 }}>
           <div style={{ fontSize: 16, fontWeight: 700, color: colors.text }}>{site.nom}</div>
           <div style={{ fontSize: 12, color: colors.textMuted, marginTop: 2 }}>
@@ -2034,9 +2081,15 @@ function SiteQrCard({ site, publicBaseUrl, onDownloadPoster, onPrintPoster, onCo
               label={
                 isSigned && expiresAt
                   ? `QR signé (exp. ${formatClockTime(expiresAt)})`
+<<<<<<< HEAD
                   : 'QR indisponible'
               }
               tone={isSigned ? "success" : "warning"}
+=======
+                  : 'QR Code actif'
+              }
+              tone="success"
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
             />
             {!hasGps && <Badge label="GPS non configuré" tone="warning" />}
           </div>
@@ -2063,8 +2116,12 @@ function SiteQrCard({ site, publicBaseUrl, onDownloadPoster, onPrintPoster, onCo
             </button>
             <button
               type="button"
+<<<<<<< HEAD
               disabled={!qrUrl}
           onClick={() => qrUrl && onDownloadPoster(site, payload)}
+=======
+              onClick={() => onDownloadPoster(site, payload)}
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -2084,8 +2141,12 @@ function SiteQrCard({ site, publicBaseUrl, onDownloadPoster, onPrintPoster, onCo
             </button>
             <button
               type="button"
+<<<<<<< HEAD
               disabled={!qrUrl}
           onClick={() => qrUrl && onPrintPoster(site, payload)}
+=======
+              onClick={() => onPrintPoster(site, payload)}
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -2105,8 +2166,12 @@ function SiteQrCard({ site, publicBaseUrl, onDownloadPoster, onPrintPoster, onCo
             </button>
             <button
               type="button"
+<<<<<<< HEAD
               disabled={!qrUrl}
               onClick={() => qrUrl && onCopy(payload)}
+=======
+              onClick={() => onCopy(payload)}
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',

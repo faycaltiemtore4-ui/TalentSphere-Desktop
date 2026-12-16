@@ -33,7 +33,13 @@ yarn-error.*
 *.pem
 
 # local env files
-.env*.local
+.env
+.env.*
+!.env.example
+
+# AI Studio / internal artifacts
+.aistudio/
+public/assets/aistudio/
 
 # typescript
 *.tsbuildinfo

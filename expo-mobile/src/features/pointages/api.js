@@ -70,6 +70,13 @@ export const pointagesApi = {
     const { data } = await client.get('/api/rapports/paie', { params: cleanParams });
     return data;
   },
+  rapportsPaie: async (params = {}) => {
+    const cleanParams = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== '' && v !== null && v !== undefined)
+    );
+    const { data } = await client.get('/api/rapports/paie', { params: cleanParams });
+    return data;
+  },
   presences: async (params = {}) => {
     const cleanParams = Object.fromEntries(
       Object.entries(params).filter(([, v]) => v !== '' && v !== null && v !== undefined)

@@ -360,6 +360,7 @@ export default function LoginScreen({ onShowOnboarding, onQrScanned }) {
         <PWAInstallButton variant="card" />
       </div>
       <PrivacyPolicyModal visible={privacyOpen} onClose={() => setPrivacyOpen(false)} />
+<<<<<<< HEAD
       <QrCameraScannerModal
         open={qrScannerOpen}
         title="Scanner un QR TalentSphere"
@@ -378,6 +379,8 @@ export default function LoginScreen({ onShowOnboarding, onQrScanned }) {
         }}
         onClose={() => setQrScannerOpen(false)}
       />
+=======
+>>>>>>> 16878ac5913ee802df898e417e3615c61007617c
       {resetOpen && (
         <div
           className="modal-backdrop"
