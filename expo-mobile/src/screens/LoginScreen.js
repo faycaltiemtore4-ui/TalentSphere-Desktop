@@ -16,7 +16,7 @@ import { spacing, radius } from "../../../theme/spacing";
 import { useThemeStyles } from '../theme/useThemeStyles';
 
 export default function LoginScreen() {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
 
   const { login } = useAuth();
   const [email, setEmail] = useState("");
@@ -150,4 +150,3 @@ const makeSForTheme = () => StyleSheet.create({
   error: { color: colors.danger, marginBottom: spacing.md },
   hint: { textAlign: "center", color: colors.textMuted, marginTop: spacing.md },
 });
-let s = makeSForTheme();

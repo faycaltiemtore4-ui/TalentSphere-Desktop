@@ -27,6 +27,7 @@ import {
 import { pointagesApi } from "../features/pointages/api";
 import { pointeusesApi } from "../features/pointeuses/api";
 import { employesApi } from "../features/employes/api";
+import { entreprisesApi } from "../features/entreprises/api";
 import {
   clearLocalTasksForEmployees,
   getEnterpriseRhSettings,
@@ -48,7 +49,7 @@ function getPointeuseKey(p) {
 }
 
 export default function EntrepriseDetailScreen({ route, navigation }) {
-  styles = useThemeStyles(makeStylesForTheme);
+  const styles = useThemeStyles(makeStylesForTheme);
 
   const { entrepriseId } = route.params;
   const qc = useQueryClient();
@@ -86,11 +87,12 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
   const chargerDonnees = useCallback(async () => {
     setLoading(true);
     try {
-      const [ent, sitesData, modulesData, pointeusesData] = await Promise.all([
+      const [ent, sitesData, modulesData, pointeusesData, paieCfg] = await Promise.all([
         getEntreprise(entrepriseId, token),
         getSites(entrepriseId, token),
         getModulesEntreprise(entrepriseId, token),
         pointeusesApi.list({ entreprise_id: entrepriseId }).catch(() => []),
+        entreprisesApi.getPaieSettings(entrepriseId).catch(() => null),
       ]);
       const allPts = Array.isArray(pointeusesData) ? pointeusesData : [];
       const filteredPts = allPts.filter(
@@ -113,7 +115,11 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
       setContactEntreprise(ent.contact || "");
       setMaxFingers(String(ent.max_fingers_per_employe ?? 5));
       setAntiPassbackSec(String(ent.anti_passback_sec ?? ent.cooldown_pointage_sec ?? 60));
-      const rhCfg = await getEnterpriseRhSettings(entrepriseId, ent);
+      const rhCfg = await getEnterpriseRhSettings(entrepriseId, {
+        ...ent,
+        ...(paieCfg?.devise ? { devise: paieCfg.devise } : {}),
+        ...(paieCfg?.settings_json || {}),
+      });
       setRhDevise(rhCfg.devise);
       setRhJourDebutPaie(String(rhCfg.jour_debut_paie));
       setRhSeuilHeuresSup(String(rhCfg.seuil_heures_sup));
@@ -138,28 +144,38 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
       }
       const nextActive = !isActive;
       const normCode = normalizeModuleCode(moduleCode) || moduleCode;
+      const keyId = entrepriseId != null && entrepriseId !== '' ? String(entrepriseId) : '';
       setModules((prev) =>
         prev.map((m) => (m.code === moduleCode ? { ...m, active: nextActive } : m))
       );
-      qc.setQueryData(['entreprise-modules', entrepriseId], (old) => {
+      qc.setQueryData(['entreprise-modules', keyId], (old) => {
         if (!Array.isArray(old)) return old;
-        return old.map((m) =>
-          (normalizeModuleCode(m?.code) || m?.code) === normCode ? { ...m, active: nextActive } : m
-        );
+        let found = false;
+        const next = old.map((m) => {
+          if ((normalizeModuleCode(m?.code) || m?.code) === normCode) {
+            found = true;
+            return { ...m, active: nextActive };
+          }
+          return m;
+        });
+        if (!found) {
+          next.push({ code: normCode, active: nextActive });
+        }
+        return next;
       });
       qc.setQueryData(['entreprises'], (old) => {
         if (!Array.isArray(old)) return old;
         return old.map((ent) => {
-          if (String(ent.id) !== String(entrepriseId)) return ent;
+          if (String(ent.id) !== keyId) return ent;
           const current = new Set(normalizeModuleList(ent.modules_actifs || ent.modules || []));
           if (nextActive) current.add(normCode);
           else current.delete(normCode);
           return { ...ent, modules_actifs: Array.from(current) };
         });
       });
-      qc.invalidateQueries({ queryKey: ['entreprise-modules', entrepriseId] });
+      qc.invalidateQueries({ queryKey: ['entreprise-modules'] });
       qc.invalidateQueries({ queryKey: ['entreprises'] });
-      if (user?.entreprise_id && String(user.entreprise_id) === String(entrepriseId) && refreshProfile) {
+      if (user?.entreprise_id && String(user.entreprise_id) === keyId && refreshProfile) {
         refreshProfile().catch(() => {});
       }
       notify({
@@ -348,11 +364,22 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
     await saveEnterpriseRhSettings(entrepriseId, payload);
     setSaving(true);
     try {
-      await updateEntreprise(entrepriseId, payload, token);
+      await Promise.all([
+        entreprisesApi.updatePaieSettings(entrepriseId, {
+          devise: payload.devise,
+          settings_json: {
+            jour_debut_paie: payload.jour_debut_paie,
+            seuil_heures_sup: payload.seuil_heures_sup,
+            taux_heures_sup: payload.taux_heures_sup,
+          },
+        }),
+        updateEntreprise(entrepriseId, payload, token).catch(() => null),
+      ]);
       qc.invalidateQueries({ queryKey: ["entreprises"] });
+      qc.invalidateQueries({ queryKey: ["ent-paie-settings", entrepriseId] });
       await chargerDonnees();
     } catch {
-      // Sauvegarde locale conservée même si le backend n'a pas ces colonnes
+      // Sauvegarde locale conservée en cache
     } finally {
       setSaving(false);
     }
@@ -1279,4 +1306,3 @@ const makeStylesForTheme = () => StyleSheet.create({
   },
   radioDotActive: { borderColor: colors.primary, backgroundColor: colors.primary },
 });
-let styles = makeStylesForTheme();

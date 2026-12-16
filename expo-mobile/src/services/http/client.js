@@ -18,20 +18,34 @@ client.interceptors.response.use(
   async (error) => {
     const config = error.config;
 
-    // Serveur Render endormi (erreur réseau, 502, 503, 504) : on réessaie une fois
+    // Serveur Render endormi (erreur réseau, 502, 503, 504) : retry progressif sur requêtes sûres
     // Exception : /health, dont le 503 est une réponse normale ("dégradé")
     const isHealth = config?.url?.includes('/health');
+    const method = String(config?.method || 'get').toLowerCase();
+    const isSafeRetry =
+      method === 'get' ||
+      method === 'head' ||
+      config?.url?.includes('/api/auth/login');
     const isNetworkProblem =
       (!error.response && (error.code === 'ECONNABORTED' || error.request)) ||
       (!isHealth && [502, 503, 504].includes(error.response?.status));
-    if (isNetworkProblem && config && !config._retried) {
-      config._retried = true;
+    const retryCount = Number(config?._retryCount || 0);
+    if (isNetworkProblem && isSafeRetry && config && retryCount < 2) {
+      config._retryCount = retryCount + 1;
+      const delayMs = 2000 * Math.pow(2, retryCount);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
       return client(config);
     }
 
-    // Token expiré : déconnexion automatique (sauf sur l'écran de login)
+    // Token expiré : déconnexion automatique (sauf sur login/logout ou appels QR anonymes)
     const isPushUnregister = config?.url?.includes('/api/notifications/register') && config?.method === 'delete';
-    if (error.response?.status === 401 && !config?.url?.includes('/api/auth/login') && !isPushUnregister) {
+    if (
+      error.response?.status === 401 &&
+      !config?.skipAuthLogout &&
+      !config?.url?.includes('/api/auth/login') &&
+      !config?.url?.includes('/api/auth/logout') &&
+      !isPushUnregister
+    ) {
       logoutHandler?.();
     }
 

@@ -21,7 +21,7 @@ import { colors } from '../theme/colors';
 import { useThemeStyles } from '../theme/useThemeStyles';
 
 export default function ModulesScreen() {
-  styles = useThemeStyles(makeStylesForTheme);
+  const styles = useThemeStyles(makeStylesForTheme);
 
   const [entreprises, setEntreprises] = useState([]);
   const [selectedEntreprise, setSelectedEntreprise] = useState(null);
@@ -211,4 +211,3 @@ const makeStylesForTheme = () => StyleSheet.create({
   moduleDesc: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
   empty: { textAlign: "center", color: colors.textMuted, marginTop: 30 },
 });
-let styles = makeStylesForTheme();

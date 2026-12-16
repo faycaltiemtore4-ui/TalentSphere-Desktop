@@ -6,15 +6,21 @@ export function generateTempPassword(length = 10) {
   let out = 'Ts';
   const targetLen = Math.max(8, length);
   if (typeof globalThis !== 'undefined' && globalThis.crypto?.getRandomValues) {
-    const arr = new Uint32Array(targetLen - 2);
-    globalThis.crypto.getRandomValues(arr);
-    for (let i = 0; i < arr.length; i += 1) {
-      out += CHARS[arr[i] % CHARS.length];
+    const maxValid = Math.floor(0x100000000 / CHARS.length) * CHARS.length;
+    const buf = new Uint32Array(1);
+    while (out.length < targetLen) {
+      globalThis.crypto.getRandomValues(buf);
+      if (buf[0] < maxValid) {
+        out += CHARS[buf[0] % CHARS.length];
+      }
     }
     return out;
   }
+  let seed = Date.now() ^ Math.floor(Math.random() * 0xffffffff);
   for (let i = 2; i < targetLen; i += 1) {
-    out += CHARS[Math.floor(Math.random() * CHARS.length)];
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const idx = (seed ^ Math.floor(Math.random() * 0xffffffff)) % CHARS.length;
+    out += CHARS[Math.abs(idx)];
   }
   return out;
 }
@@ -70,17 +76,13 @@ export function resolveEmployeeLoginEmail({ email, telephone, matricule, nom, pr
 export function resolveLoginCandidates(rawIdentifier) {
   const trimmed = String(rawIdentifier || '').trim();
   if (!trimmed) return [];
-  if (trimmed.includes('@')) return [trimmed];
-  const phoneOrMat = trimmed.replace(/[^a-z0-9_-]/gi, '').toLowerCase();
-  const phoneOnly = trimmed.replace(/[^a-z0-9]/gi, '').toLowerCase();
-  const candidates = [trimmed];
-  if (phoneOnly && `${phoneOnly}@employe.local` !== trimmed) {
-    candidates.push(`${phoneOnly}@employe.local`);
-  }
-  if (phoneOrMat && phoneOrMat !== phoneOnly) {
-    candidates.push(`${phoneOrMat}@employe.local`);
-  }
-  return Array.from(new Set(candidates));
+  if (trimmed.includes('@')) return [trimmed.toLowerCase()];
+  const hasLetters = /[a-z]/i.test(trimmed);
+  const slug = hasLetters
+    ? trimmed.replace(/[^a-z0-9_-]/gi, '').toLowerCase()
+    : trimmed.replace(/[^a-z0-9]/gi, '').toLowerCase();
+  if (!slug) return [trimmed];
+  return [`${slug}@employe.local`];
 }
 
 export function getEmployeeLoginPreview(emp = {}) {
@@ -120,20 +122,25 @@ export function getEmployeeLoginPreview(emp = {}) {
 
 const EMP_CREDS_STORAGE_KEY = 'ts_emp_credentials_v1';
 const LAST_LOGIN_STORAGE_KEY = 'ts_last_login_identifier_v1';
+let sessionEmployeeCredentials = {};
 
-export async function getSavedEmployeeCredentials() {
+export async function clearSessionEmployeeCredentials() {
+  sessionEmployeeCredentials = {};
   try {
-    const raw = await AsyncStorage.getItem(EMP_CREDS_STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    await AsyncStorage.removeItem(EMP_CREDS_STORAGE_KEY);
   } catch {
-    return {};
+    // ignore storage errors
   }
 }
 
+export async function getSavedEmployeeCredentials() {
+  AsyncStorage.removeItem(EMP_CREDS_STORAGE_KEY).catch(() => {});
+  return { ...sessionEmployeeCredentials };
+}
+
 export async function saveEmployeeCredential(entry) {
-  if (!entry) return {};
-  const map = await getSavedEmployeeCredentials();
+  if (!entry) return { ...sessionEmployeeCredentials };
+  const map = { ...sessionEmployeeCredentials };
   const key = entry.employeId ? String(entry.employeId) : String(entry.email || '').toLowerCase();
   if (!key) return map;
   map[key] = {
@@ -145,17 +152,14 @@ export async function saveEmployeeCredential(entry) {
     password: entry.password || map[key]?.password || '',
     updatedAt: new Date().toISOString(),
   };
-  try {
-    await AsyncStorage.setItem(EMP_CREDS_STORAGE_KEY, JSON.stringify(map));
-  } catch {
-    // ignore storage errors
-  }
-  return map;
+  sessionEmployeeCredentials = map;
+  AsyncStorage.removeItem(EMP_CREDS_STORAGE_KEY).catch(() => {});
+  return { ...map };
 }
 
 export async function saveEmployeeCredentialsBatch(entries = []) {
-  if (!Array.isArray(entries) || entries.length === 0) return {};
-  const map = await getSavedEmployeeCredentials();
+  if (!Array.isArray(entries) || entries.length === 0) return { ...sessionEmployeeCredentials };
+  const map = { ...sessionEmployeeCredentials };
   for (const entry of entries) {
     if (!entry) continue;
     const key = entry.employeId ? String(entry.employeId) : String(entry.email || '').toLowerCase();
@@ -170,12 +174,9 @@ export async function saveEmployeeCredentialsBatch(entries = []) {
       updatedAt: new Date().toISOString(),
     };
   }
-  try {
-    await AsyncStorage.setItem(EMP_CREDS_STORAGE_KEY, JSON.stringify(map));
-  } catch {
-    // ignore storage errors
-  }
-  return map;
+  sessionEmployeeCredentials = map;
+  AsyncStorage.removeItem(EMP_CREDS_STORAGE_KEY).catch(() => {});
+  return { ...map };
 }
 
 export async function getLastLoginIdentifier() {

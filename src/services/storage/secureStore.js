@@ -1,17 +1,59 @@
-const TOKEN_KEY = "talentsphere_token";
-const USER_KEY = "talentsphere_user";
-const PROFILE_KEY = "talentsphere_profile";
+import { isWebCookieAuthMode } from '../http/client';
+
+const TOKEN_KEY = 'talentsphere_token';
+const USER_KEY = 'talentsphere_user';
+const PROFILE_KEY = 'talentsphere_profile';
+
+const USER_SCOPED_STORAGE_KEYS = [
+  TOKEN_KEY,
+  USER_KEY,
+  PROFILE_KEY,
+  'talentsphere_emp_consent_v1',
+  'talentsphere_install_pv_v1',
+  'talentsphere_emp_payroll',
+  'talentsphere_emp_tasks',
+  'talentsphere_payroll_settings',
+  'talentsphere_horaire_scope',
+  'talentsphere_ent_rh_settings',
+  'talentsphere_presence_justifications',
+  'ts_emp_credentials_v1',
+  'talentsphere_delete_account_req',
+  'talentsphere_enrolled_emp',
+  'talentsphere_qr_offline_queue',
+];
 
 export const secureStore = {
-  getToken: async () => window.localStorage.getItem(TOKEN_KEY),
+  getToken: async () => {
+    if (isWebCookieAuthMode()) {
+      try {
+        window.localStorage.removeItem(TOKEN_KEY);
+      } catch {
+        // ignore storage errors
+      }
+      return null;
+    }
+    return window.localStorage.getItem(TOKEN_KEY);
+  },
   setToken: async (token) => {
+    if (isWebCookieAuthMode()) {
+      try {
+        window.localStorage.removeItem(TOKEN_KEY);
+      } catch {
+        // ignore storage errors
+      }
+      return;
+    }
     if (token) window.localStorage.setItem(TOKEN_KEY, token);
     else window.localStorage.removeItem(TOKEN_KEY);
   },
 
   getUser: async () => {
-    const raw = window.localStorage.getItem(USER_KEY);
-    return raw ? JSON.parse(raw) : null;
+    try {
+      const raw = window.localStorage.getItem(USER_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
   },
   setUser: async (user) => {
     if (user) window.localStorage.setItem(USER_KEY, JSON.stringify(user));
@@ -36,8 +78,12 @@ export const secureStore = {
   },
 
   clear: async () => {
-    window.localStorage.removeItem(TOKEN_KEY);
-    window.localStorage.removeItem(USER_KEY);
-    window.localStorage.removeItem(PROFILE_KEY);
+    for (const key of USER_SCOPED_STORAGE_KEYS) {
+      try {
+        window.localStorage.removeItem(key);
+      } catch {
+        // ignore storage errors
+      }
+    }
   },
 };

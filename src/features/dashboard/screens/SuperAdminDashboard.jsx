@@ -115,13 +115,15 @@ export default function SuperAdminDashboard({ onNavigateSpace, onInstallTerminal
       }
     },
     retry: false,
-    refetchInterval: 60000,
+    refetchInterval: 120000,
+    refetchIntervalInBackground: false,
   });
 
   const pointeusesQuery = useQuery({
     queryKey: ['dashboard-pointeuses'],
     queryFn: () => pointeusesApi.list().catch(() => []),
-    refetchInterval: 30000,
+    refetchInterval: 120000,
+    refetchIntervalInBackground: false,
   });
 
   const todayPointagesQuery = useQuery({
@@ -131,14 +133,15 @@ export default function SuperAdminDashboard({ onNavigateSpace, onInstallTerminal
         const res = await pointagesApi.list({
           entreprise_id: activeEntId || undefined,
           date: todayStr,
-          limit: 200,
+          limit: 500,
         });
         return res?.items || [];
       } catch {
         return [];
       }
     },
-    refetchInterval: 30000,
+    refetchInterval: 120000,
+    refetchIntervalInBackground: false,
   });
 
   const employesLookupQuery = useQuery({
@@ -160,7 +163,8 @@ export default function SuperAdminDashboard({ onNavigateSpace, onInstallTerminal
       }
     },
     retry: false,
-    refetchInterval: 60000,
+    refetchInterval: 120000,
+    refetchIntervalInBackground: false,
   });
 
   const activityLogs = useQuery({
@@ -273,8 +277,10 @@ export default function SuperAdminDashboard({ onNavigateSpace, onInstallTerminal
     terminalStats.pendingSync.length > 0 ||
     rejetsScans.length > 0;
 
+  const failed = [entreprises, statsQuery, pointeusesQuery, todayPointagesQuery, employesLookupQuery].some((query) => query.isError);
   return (
     <div>
+      {failed && <div role="alert" style={{marginBottom: 12, color: '#9a3412'}}>Certaines données n’ont pas pu être chargées. Les totaux affichés peuvent être incomplets. Actualisez pour réessayer.</div>}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
         <div>
           <div style={{ fontSize: 22, fontWeight: 700, color: colors.text }}>Bienvenue 👋</div>

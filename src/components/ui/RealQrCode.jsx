@@ -2,11 +2,11 @@ import React, { useMemo } from 'react';
 import QRCode from 'qrcode';
 import { colors } from '../../theme/colors';
 
-export default function RealQrCode({ value, size = 148 }) {
+export default function RealQrCode({ value, size = 148, level = 'M' }) {
   const { modules, count } = useMemo(() => {
     try {
       const qr = QRCode.create(String(value || 'TSQR'), {
-        errorCorrectionLevel: 'H',
+        errorCorrectionLevel: level || 'M',
       });
       return {
         modules: qr.modules,
@@ -15,7 +15,7 @@ export default function RealQrCode({ value, size = 148 }) {
     } catch {
       return { modules: null, count: 0 };
     }
-  }, [value]);
+  }, [value, level]);
 
   if (!modules || !count) return null;
 

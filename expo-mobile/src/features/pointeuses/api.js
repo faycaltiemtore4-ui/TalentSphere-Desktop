@@ -56,6 +56,10 @@ export const pointeusesApi = {
     const { data } = await client.get('/api/sites', { params });
     return Array.isArray(data) ? data : [];
   },
+  getSiteQrToken: async (siteId, ttl = 86400) => {
+    const { data } = await client.get(`/api/sites/${siteId}/qr-token`, { params: { ttl } });
+    return data;
+  },
   createSite: async (payload) => {
     const { data } = await client.post('/api/sites', payload);
     return data;

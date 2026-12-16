@@ -28,6 +28,7 @@ import Badge from '../../../components/ui/Badge';
 import Button from '../../../components/ui/Button';
 import { colors } from '../../../theme/colors';
 import { useTheme, useThemeStyles } from '../../../theme/useThemeStyles';
+import { useI18n } from '../../../context/I18nContext';
 import { spacing, radius } from '../../../theme/spacing';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import EmployeeConsentModal from '../../../components/EmployeeConsentModal';
@@ -55,11 +56,12 @@ const PERM_LABELS = {
 };
 
 export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
 
   const qc = useQueryClient();
   const { user, permissions = {}, modules = [], scope = {}, logout, refreshProfile } = useAuth();
   const { theme, setTheme } = useTheme();
+  const { lang, setLang, t, languages } = useI18n();
   const employeeSelf = user?.role === ROLES.EMPLOYE;
   const { isGlobal, portee, siteIds, entrepriseIds } = useScope();
 
@@ -231,21 +233,11 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
         'Votre demande de suppression de compte a été transmise à l’administration et aux RH.'
       );
     } catch (err) {
-      await AsyncStorage.setItem(
-        'talentsphere_delete_account_req',
-        JSON.stringify({
-          user_id: user?.id || null,
-          email: user?.email || '',
-          raison: deleteReason.trim(),
-          requested_at: new Date().toISOString(),
-        })
-      ).catch(() => {});
       setDeleteReqOpen(false);
-      setDeleteReason('');
       if (err?.status === 404 || err?.status === 405 || !err?.status) {
         Alert.alert(
-          'Demande enregistrée',
-          'Votre demande a été enregistrée. Veuillez prévenir votre responsable RH pour finaliser la suppression.'
+          'Service indisponible',
+          'La demande automatique n’est pas disponible sur le serveur. Veuillez contacter directement votre responsable RH ou l’administrateur.'
         );
       } else {
         Alert.alert('Erreur', err?.message || 'Impossible d’envoyer la demande.');
@@ -256,9 +248,9 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
   };
 
   const confirmLogout = () => {
-    Alert.alert('Déconnexion', 'Voulez-vous vraiment vous déconnecter ?', [
-      { text: 'Annuler', style: 'cancel' },
-      { text: 'Se déconnecter', style: 'destructive', onPress: () => logout({ remote: true }) },
+    Alert.alert(t('more.logoutTitle'), t('more.logoutConfirm'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      { text: t('more.logout'), style: 'destructive', onPress: () => logout({ remote: true }) },
     ]);
   };
 
@@ -271,10 +263,10 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
       <Card>
         <View style={s.profileHeader}>
           <View style={{ flex: 1, minWidth: 0, marginRight: 8 }}>
-            <Text style={s.label}>Connecté en tant que</Text>
+            <Text style={s.label}>{t('more.connectedAs')}</Text>
             <Text style={s.value}>
               {employeeSelf
-                ? [user?.employe_prenom, user?.employe_nom].filter(Boolean).join(' ') || 'Mon espace employé'
+                ? [user?.employe_prenom, user?.employe_nom].filter(Boolean).join(' ') || t('more.empSpace')
                 : user?.email}
             </Text>
           </View>
@@ -289,33 +281,33 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
               ) : (
                 <Ionicons name="refresh" size={14} color={colors.primary} />
               )}
-              <Text style={s.refreshBtnText}>Actualiser</Text>
+              <Text style={s.refreshBtnText}>{t('more.refreshShort')}</Text>
             </TouchableOpacity>
           )}
         </View>
 
         <View style={s.metaRow}>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={s.label}>{employeeSelf ? 'Poste' : 'Rôle'}</Text>
+            <Text style={s.label}>{employeeSelf ? t('more.post') : t('more.role')}</Text>
             <Text style={s.metaVal}>
               {employeeSelf
-                ? user?.employe_poste || 'Poste non renseigné'
+                ? user?.employe_poste || t('more.postUnset')
                 : ROLE_LABELS[user?.role] || user?.role}
             </Text>
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={s.label}>Entreprise</Text>
+            <Text style={s.label}>{t('more.enterprise')}</Text>
             <Text style={s.metaVal}>{entLabel}</Text>
           </View>
         </View>
         {employeeSelf && (
           <View style={{ marginTop: 10 }}>
-            <Text style={s.label}>Site</Text>
-            <Text style={s.metaVal}>{user?.employe_site_nom || 'Aucun site affecté'}</Text>
+            <Text style={s.label}>{t('more.site')}</Text>
+            <Text style={s.metaVal}>{user?.employe_site_nom || t('more.noSite')}</Text>
           </View>
         )}
         {!employeeSelf && <View style={{ marginTop: 10 }}>
-          <Text style={s.label}>Périmètre</Text>
+          <Text style={s.label}>{t('more.scope')}</Text>
           <Text style={s.metaVal}>{perimetreDetail}</Text>
         </View>}
       </Card>
@@ -323,10 +315,45 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
       <Card style={s.menuCard}>
         <View style={s.row}>
           <View style={s.leftRow}>
+            <Ionicons name="language-outline" size={18} color={colors.primary} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={s.item}>{t('more.languageTitle')}</Text>
+              <Text style={s.subMuted}>{t('more.languageSub')}</Text>
+            </View>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            {languages.map((item) => {
+              const active = lang === item.code;
+              return (
+                <TouchableOpacity
+                  key={item.code}
+                  onPress={() => setLang(item.code)}
+                  style={{
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: 8,
+                    borderWidth: 1,
+                    borderColor: active ? colors.primary : colors.border,
+                    backgroundColor: active ? colors.accentSurface : colors.surfaceMuted,
+                  }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: active ? colors.primary : colors.text }}>
+                    {item.short}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+      </Card>
+
+      <Card style={s.menuCard}>
+        <View style={s.row}>
+          <View style={s.leftRow}>
             <Ionicons name={theme === 'dark' ? 'moon-outline' : 'sunny-outline'} size={18} color={colors.primary} />
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={s.item}>Apparence</Text>
-              <Text style={s.subMuted}>{theme === 'dark' ? 'Mode sombre' : 'Mode clair'}</Text>
+              <Text style={s.item}>{t('more.appearance')}</Text>
+              <Text style={s.subMuted}>{theme === 'dark' ? t('more.darkActive') : t('more.lightActive')}</Text>
             </View>
           </View>
           <Switch
@@ -334,7 +361,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
             onValueChange={(enabled) => setTheme(enabled ? 'dark' : 'light')}
             trackColor={{ false: colors.border, true: colors.primary }}
             thumbColor={colors.card}
-            accessibilityLabel="Activer le mode sombre"
+            accessibilityLabel={t('more.appearance')}
           />
         </View>
       </Card>
@@ -344,9 +371,9 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
           <View style={s.leftRow}>
             <Ionicons name="shield-checkmark-outline" size={18} color={colors.primary} />
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={s.item}>Mes modules & permissions</Text>
+              <Text style={s.item}>{t('more.modulesPerms')}</Text>
               <Text style={s.subMuted}>
-                {activeModulesMeta.length} module(s) • {activePermissionCount} droit(s)
+                {activeModulesMeta.length} module(s) • {activePermissionCount} permission(s)
               </Text>
             </View>
           </View>
@@ -359,16 +386,16 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
 
         {accessOpen && (
           <View style={s.accessBody}>
-            <Text style={s.sectionMini}>Modules actifs</Text>
+            <Text style={s.sectionMini}>{t('more.activeModules')}</Text>
             <View style={s.badgeWrap}>
               {activeModulesMeta.length === 0 ? (
-                <Text style={s.subMuted}>Aucun module actif</Text>
+                <Text style={s.subMuted}>{t('more.noActiveModules')}</Text>
               ) : (
                 activeModulesMeta.map((m) => <Badge key={m.code} label={m.label} tone="info" />)
               )}
             </View>
 
-            <Text style={[s.sectionMini, { marginTop: 10 }]}>Permissions effectives</Text>
+            <Text style={[s.sectionMini, { marginTop: 10 }]}>{t('more.permissions')}</Text>
             {grantedPermissions.map((p) => (
               <View key={p.key} style={s.permRow}>
                 <Text
@@ -380,10 +407,10 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
                 <Badge
                   label={
                     p.level === NIVEAU.ECRITURE
-                      ? 'Écriture'
+                      ? t('more.write')
                       : p.level === NIVEAU.LECTURE
-                        ? 'Lecture'
-                        : 'Aucun'
+                        ? t('more.read')
+                        : t('more.none')
                   }
                   tone={
                     p.level === NIVEAU.ECRITURE
@@ -405,7 +432,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
             <View style={s.row}>
               <View style={s.leftRow}>
                 <Ionicons name="notifications-outline" size={18} color={colors.primary} />
-                <Text style={s.item}>Notifications & Alertes</Text>
+                <Text style={s.item}>{t('more.notifications')}</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
             </View>
@@ -419,7 +446,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
             <View style={s.row}>
               <View style={s.leftRow}>
                 <Ionicons name="compass-outline" size={18} color={colors.primary} />
-                <Text style={s.item}>Revoir le guide de prise en main</Text>
+                <Text style={s.item}>{t('more.reopenGuide')}</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
             </View>
@@ -438,17 +465,17 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
                   color={consentRecord ? colors.success : colors.warning}
                 />
                 <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={s.item}>Consentement & Signature</Text>
+                  <Text style={s.item}>{t('more.consentSignature')}</Text>
                   <Text style={s.subMuted}>
                     {consentRecord?.signed_at
-                      ? `Signé le ${new Date(consentRecord.signed_at).toLocaleDateString('fr-FR')}`
-                      : 'À lire et signer électroniquement'}
+                      ? `${t('more.signedOn')} ${new Date(consentRecord.signed_at).toLocaleDateString(lang === 'en' ? 'en-US' : 'fr-FR')}`
+                      : t('more.toSignHint')}
                   </Text>
                 </View>
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Badge
-                  label={consentRecord ? 'Signé' : 'À signer'}
+                  label={consentRecord ? t('more.signed') : t('more.toSign')}
                   tone={consentRecord ? 'success' : 'warning'}
                 />
                 <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
@@ -463,7 +490,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
           <View style={s.row}>
             <View style={s.leftRow}>
               <Ionicons name="key-outline" size={18} color={colors.textMuted} />
-              <Text style={s.item}>Changer mon mot de passe</Text>
+              <Text style={s.item}>{t('more.changePassword')}</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
           </View>
@@ -475,7 +502,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
           <View style={s.row}>
             <View style={s.leftRow}>
               <Ionicons name="shield-checkmark-outline" size={18} color={colors.primary} />
-              <Text style={s.item}>Confidentialité &amp; données</Text>
+              <Text style={s.item}>{t('more.privacyData')}</Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
           </View>
@@ -489,7 +516,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
               <View style={s.leftRow}>
                 <Ionicons name="person-remove-outline" size={18} color={colors.danger} />
                 <Text style={[s.item, { color: colors.dangerText }]}>
-                  Demander la suppression de mon compte
+                  {t('more.requestDeletion')}
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
@@ -499,11 +526,11 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
       )}
 
       {!employeeSelf && <Card style={s.menuCard}>
-        <Text style={s.maintTitle}>Maintenance & session</Text>
+        <Text style={s.maintTitle}>{t('more.maintenance')}</Text>
         <Text style={s.subMuted} numberOfLines={2}>
-          Serveur : {serverUrl}
+          {serverUrl}
         </Text>
-        <Text style={[s.subMuted, { marginBottom: 10 }]}>Version application : 1.0.0</Text>
+        <Text style={[s.subMuted, { marginBottom: 10 }]}>{t('more.appVersion')}</Text>
         <TouchableOpacity
           style={s.cacheBtn}
           onPress={handleClearCache}
@@ -511,13 +538,13 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
         >
           <Ionicons name="trash-outline" size={15} color={colors.text} />
           <Text style={s.cacheBtnText}>
-            {clearingCache ? 'Resynchronisation...' : 'Vider le cache local et resynchroniser'}
+            {clearingCache ? t('more.clearingCache') : t('more.clearCache')}
           </Text>
         </TouchableOpacity>
       </Card>}
 
       <Button
-        title="Se déconnecter"
+        title={t('more.logout')}
         variant="danger"
         onPress={confirmLogout}
         style={{ marginTop: spacing.md, marginBottom: spacing.xl }}
@@ -531,12 +558,12 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
           <View style={s.modalBackdrop}>
             <View style={s.modalSheet}>
               <ScrollView keyboardShouldPersistTaps="handled">
-                <Text style={s.modalTitle}>Changer mon mot de passe</Text>
+                <Text style={s.modalTitle}>{t('more.changePassword')}</Text>
 
                 <View style={s.pwdWrap}>
                   <TextInput
                     style={s.pwdInput}
-                    placeholder="Ancien mot de passe *"
+                    placeholder={t('more.oldPwdPlaceholder')}
                     placeholderTextColor={colors.textMuted}
                     secureTextEntry={!showOld}
                     value={oldPwd}
@@ -550,7 +577,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
                 <View style={s.pwdWrap}>
                   <TextInput
                     style={s.pwdInput}
-                    placeholder="Nouveau mot de passe * (8 caractères min.)"
+                    placeholder={t('more.newPwdPlaceholder')}
                     placeholderTextColor={colors.textMuted}
                     secureTextEntry={!showNew}
                     value={newPwd}
@@ -564,7 +591,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
                 <View style={s.pwdWrap}>
                   <TextInput
                     style={s.pwdInput}
-                    placeholder="Confirmer le nouveau mot de passe *"
+                    placeholder={t('more.confirmPwdPlaceholder')}
                     placeholderTextColor={colors.textMuted}
                     secureTextEntry={!showConfirm}
                     value={confirmPwd}
@@ -577,20 +604,20 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
 
                 <View style={s.checksRow}>
                   <Text style={[s.checkText, pwdLenOk && { color: colors.successText }]}>
-                    ✓ 8 caractères min.
+                    {t('more.minChars')}
                   </Text>
                   <Text style={[s.checkText, pwdMatchOk && { color: colors.successText }]}>
-                    ✓ Correspondance
+                    {t('more.matchOk')}
                   </Text>
                 </View>
 
                 <Button
-                  title="Mettre à jour"
+                  title={t('more.updateBtn')}
                   loading={savingPwd}
                   onPress={handleChangePassword}
                 />
                 <TouchableOpacity style={s.closeBtn} onPress={() => setPwdOpen(false)}>
-                  <Text style={s.closeBtnText}>Annuler</Text>
+                  <Text style={s.closeBtnText}>{t('common.cancel')}</Text>
                 </TouchableOpacity>
               </ScrollView>
             </View>
@@ -621,27 +648,27 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
           <View style={s.modalBackdrop}>
             <View style={s.modalSheet}>
               <Text style={[s.modalTitle, { color: colors.danger }]}>
-                Demander la suppression du compte
+                {t('more.deleteTitle')}
               </Text>
               <Text style={[s.subMuted, { marginBottom: 12, lineHeight: 18 }]}>
-                Votre demande d&apos;effacement de compte sera transmise à l&apos;administration de votre entreprise et au support.
+                {t('more.deleteDesc')}
               </Text>
               <TextInput
                 style={[s.pwdWrap, { padding: 12, minHeight: 82, textAlignVertical: 'top', color: colors.text }]}
-                placeholder="Motif éventuel (départ, retrait du consentement...)"
+                placeholder={t('more.deletePlaceholder')}
                 placeholderTextColor={colors.textMuted}
                 multiline
                 value={deleteReason}
                 onChangeText={setDeleteReason}
               />
               <Button
-                title="Confirmer la demande"
+                title={t('more.confirmRequest')}
                 variant="danger"
                 loading={sendingDeleteReq}
                 onPress={handleRequestAccountDeletion}
               />
               <TouchableOpacity style={s.closeBtn} onPress={() => setDeleteReqOpen(false)}>
-                <Text style={[s.closeBtnText, { color: colors.textMuted }]}>Annuler</Text>
+                <Text style={[s.closeBtnText, { color: colors.textMuted }]}>{t('common.cancel')}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -745,4 +772,3 @@ const makeSForTheme = () => StyleSheet.create({
   closeBtn: { padding: 14, alignItems: 'center' },
   closeBtnText: { color: colors.danger, fontSize: 15, fontWeight: '700' },
 });
-let s = makeSForTheme();

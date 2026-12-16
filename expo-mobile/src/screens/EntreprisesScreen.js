@@ -14,9 +14,12 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useQueryClient } from '@tanstack/react-query';
+import { activerModule } from '../services/entreprises';
 import { useCreateEntreprise, useEntreprisesWithModules } from '../features/entreprises/hooks';
 import { useAuth } from '../hooks/useAuth';
 import { ACCESS, isAllowed } from '../config/access';
+import { MODULE_REGISTRY } from '../modules/registry';
 import { useScope } from '../context/ScopeContext';
 import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
@@ -32,9 +35,11 @@ const MODULE_LABELS = {
 };
 
 export default function EntreprisesScreen({ navigation }) {
-  styles = useThemeStyles(makeStylesForTheme);
+  const styles = useThemeStyles(makeStylesForTheme);
 
+  const qc = useQueryClient();
   const authCtx = useAuth();
+  const { token } = authCtx;
   const canCreateEntreprise = isAllowed(ACCESS.creerEntreprise, authCtx);
   const { selectEntreprise } = useScope();
   const entQuery = useEntreprisesWithModules();
@@ -47,6 +52,14 @@ export default function EntreprisesScreen({ navigation }) {
   const [adresse, setAdresse] = useState('');
   const [telephone, setTelephone] = useState('');
   const [contact, setContact] = useState('');
+  const [selectedModules, setSelectedModules] = useState([]);
+  const [savingAll, setSavingAll] = useState(false);
+
+  const toggleSelectedModule = (code) => {
+    setSelectedModules((prev) =>
+      prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
+    );
+  };
 
   const filteredEntreprises = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -63,6 +76,7 @@ export default function EntreprisesScreen({ navigation }) {
     setAdresse('');
     setTelephone('');
     setContact('');
+    setSelectedModules([]);
   };
 
   const handleCreate = async () => {
@@ -71,6 +85,7 @@ export default function EntreprisesScreen({ navigation }) {
       Alert.alert('Erreur', 'Le nom de l’entreprise est obligatoire');
       return;
     }
+    setSavingAll(true);
     try {
       const created = await createMutation.mutateAsync({
         nom: cleanNom,
@@ -78,16 +93,65 @@ export default function EntreprisesScreen({ navigation }) {
         telephone: telephone.trim(),
         contact: contact.trim(),
       });
-      if (created?.id) selectEntreprise(String(created.id));
+      let activatedCodes = [];
+      let failedCodes = [];
+      if (created?.id && selectedModules.length > 0) {
+        const results = await Promise.allSettled(
+          selectedModules.map((code) => activerModule(created.id, code, token))
+        );
+        results.forEach((res, idx) => {
+          const code = selectedModules[idx];
+          if (res.status === 'fulfilled') activatedCodes.push(code);
+          else failedCodes.push(code);
+        });
+      }
+      if (created?.id) {
+        const keyId = String(created.id);
+        selectEntreprise(keyId);
+        const activeSet = new Set(activatedCodes);
+        qc.setQueryData(
+          ['entreprise-modules', keyId],
+          MODULE_REGISTRY.map((m) => ({
+            code: m.code,
+            nom: m.label,
+            description: m.description,
+            active: activeSet.has(m.code),
+          }))
+        );
+        qc.setQueryData(['entreprises'], (old) => {
+          const entry = { ...created, modules_actifs: activatedCodes };
+          if (!Array.isArray(old)) return [entry];
+          const exists = old.some((item) => String(item.id) === keyId);
+          return exists
+            ? old.map((item) => (String(item.id) === keyId ? { ...item, ...entry } : item))
+            : [entry, ...old];
+        });
+      }
       markLocalEntityMutation('entreprise', created?.id);
-      notify({
-        nature: 'entreprise',
-        tone: 'success',
-        title: 'Entreprise créée',
-        message: cleanNom,
-      });
+      if (failedCodes.length > 0) {
+        const failedLabels = failedCodes.map((c) => MODULE_LABELS[c] || c).join(', ');
+        notify({
+          nature: 'entreprise',
+          tone: 'warning',
+          title: 'Entreprise créée (activation partielle)',
+          message: `Modules non activés : ${failedLabels}`,
+        });
+        Alert.alert(
+          'Activation partielle',
+          `Entreprise créée, mais certains modules n’ont pas pu être activés : ${failedLabels}`
+        );
+      } else {
+        notify({
+          nature: 'entreprise',
+          tone: 'success',
+          title: 'Entreprise créée',
+          message: cleanNom,
+        });
+      }
       setModalVisible(false);
       resetForm();
+      qc.invalidateQueries({ queryKey: ['entreprises'] });
+      qc.invalidateQueries({ queryKey: ['entreprise-modules'] });
       entQuery.refetch();
     } catch (error) {
       const msg = error?.message || 'Erreur lors de la création';
@@ -98,6 +162,8 @@ export default function EntreprisesScreen({ navigation }) {
         message: msg,
       });
       Alert.alert('Erreur', msg);
+    } finally {
+      setSavingAll(false);
     }
   };
 
@@ -240,9 +306,40 @@ export default function EntreprisesScreen({ navigation }) {
                   onChangeText={setContact}
                 />
 
+                <Text style={styles.label}>Modules à activer</Text>
+                <View style={styles.modChecklist}>
+                  {MODULE_REGISTRY.map((mod) => {
+                    const checked = selectedModules.includes(mod.code);
+                    return (
+                      <TouchableOpacity
+                        key={mod.code}
+                        style={[
+                          styles.modCheckRow,
+                          checked && { borderColor: mod.color, backgroundColor: `${mod.color}14` },
+                        ]}
+                        onPress={() => toggleSelectedModule(mod.code)}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked }}
+                      >
+                        <Ionicons
+                          name={checked ? 'checkbox' : 'square-outline'}
+                          size={20}
+                          color={checked ? mod.color : colors.textMuted}
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.modCheckTitle}>{mod.label}</Text>
+                          <Text style={styles.modCheckDesc} numberOfLines={2}>
+                            {mod.description}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
                 <Button
                   title="Créer l'entreprise"
-                  loading={createMutation.isPending}
+                  loading={createMutation.isPending || savingAll}
                   onPress={handleCreate}
                   style={{ marginTop: 8 }}
                 />
@@ -312,5 +409,17 @@ const makeStylesForTheme = () => StyleSheet.create({
   },
   closeBtn: { padding: 14, alignItems: 'center' },
   closeBtnText: { color: colors.danger, fontSize: 15, fontWeight: '700' },
+  modChecklist: { gap: 8, marginBottom: 10 },
+  modCheckRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 10,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceMuted,
+  },
+  modCheckTitle: { fontSize: 13.5, fontWeight: '700', color: colors.text },
+  modCheckDesc: { fontSize: 11.5, color: colors.textMuted, marginTop: 1 },
 });
-let styles = makeStylesForTheme();

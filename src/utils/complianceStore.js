@@ -9,6 +9,14 @@ const INSTALL_PV_KEY = 'talentsphere_install_pv_v1';
 export const CLAUSES_VERSION = '2026-12-v1';
 export const CHECKLIST_VERSION = '2026-12-v1';
 
+function safeImageDataUrl(raw) {
+  const s = String(raw || '').trim();
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(s)) {
+    return s;
+  }
+  return '';
+}
+
 export const EMPLOYEE_CONSENT_CLAUSES = [
   {
     id: 'presences',
@@ -212,9 +220,24 @@ export function getLocalEmployeeConsent(user) {
 export async function fetchEmployeeConsent(user) {
   const local = getLocalEmployeeConsent(user);
   const empId = user?.employe_id || user?.id;
-  if (!empId) return local;
+  const isSelf = user?.role === 'employe';
+  if (!empId && !isSelf) return local;
   try {
-    const { data } = await client.get(`/api/employes/${empId}/consentement`);
+    let data = null;
+    if (isSelf) {
+      try {
+        const res = await client.get('/api/employes/mon-consentement');
+        data = res.data;
+      } catch {
+        if (empId) {
+          const res = await client.get(`/api/employes/${empId}/consentement`);
+          data = res.data;
+        }
+      }
+    } else if (empId) {
+      const res = await client.get(`/api/employes/${empId}/consentement`);
+      data = res.data;
+    }
     const remote = data?.consentement || (data?.signed_at ? data : null);
     if (remote) {
       const normalized = { ...remote, synced: true };
@@ -231,6 +254,10 @@ export async function fetchEmployeeConsent(user) {
 
 export async function saveEmployeeConsent(user, payload) {
   const now = new Date().toISOString();
+  const isDesktop =
+    typeof window !== 'undefined' &&
+    (Boolean(window.talentsphereDesktop) || window.location?.protocol === 'file:');
+  const platformName = isDesktop ? 'desktop' : 'web';
   const canonicalPayload = JSON.stringify({
     type: 'employee_consent',
     clauses_version: CLAUSES_VERSION,
@@ -257,7 +284,7 @@ export async function saveEmployeeConsent(user, payload) {
     signature_data_url: payload.signature_data_url,
     integrity_hash: integrityHash,
     signed_at: now,
-    platform: 'web',
+    platform: platformName,
     synced: false,
   };
 
@@ -270,14 +297,24 @@ export async function saveEmployeeConsent(user, payload) {
   let synced = false;
   if (empId) {
     try {
-      const { data } = await client.post(`/api/employes/${empId}/consentement`, record);
+      const { data } = await client.post(`/api/employes/${empId}/consentement`, {
+        nom_complet: record.nom_complet,
+        clauses_version: record.clauses_version,
+        clauses_acceptees: record.clauses_acceptees,
+        signature_data_url: record.signature_data_url,
+        platform: platformName,
+      });
+      const srv = data?.consentement || data;
       synced = true;
       record.synced = true;
-      if (data?.consentement?.integrity_hash) {
-        record.integrity_hash = data.consentement.integrity_hash;
+      if (srv?.integrity_hash) {
+        record.integrity_hash = srv.integrity_hash;
       }
-      if (data?.consentement?.signed_at) {
-        record.signed_at = data.consentement.signed_at;
+      if (srv?.signed_at) {
+        record.signed_at = srv.signed_at;
+      }
+      if (srv?.id) {
+        record.id = srv.id;
       }
       map[key] = record;
       writeConsentMap(map);
@@ -372,8 +409,9 @@ export function printEmployeeConsent(record) {
     (c, idx) =>
       `<p style="margin:6px 0;font-size:11.5px;line-height:1.45;"><strong>${idx + 1}. ${escapeHtml(c.title)} :</strong> ${escapeHtml(c.body)}</p>`
   ).join('');
-  const sigImg = record.signature_data_url
-    ? `<img src="${record.signature_data_url}" alt="Signature" style="max-width:100%;max-height:100px;object-fit:contain;" />`
+  const safeSig = safeImageDataUrl(record.signature_data_url);
+  const sigImg = safeSig
+    ? `<img src="${safeSig}" alt="Signature" style="max-width:100%;max-height:100px;object-fit:contain;" />`
     : '<span style="color:#64748B;font-size:11px;">Signature non disponible</span>';
 
   const html = `<!DOCTYPE html>
@@ -456,9 +494,30 @@ export async function fetchInstallationPvs(entrepriseId = '') {
     : local;
 }
 
+export async function fetchInstallationCriteria() {
+  try {
+    const { data } = await client.get('/api/installations/criteres');
+    const items = Array.isArray(data) ? data : data?.criteres || data?.items || [];
+    if (items.length > 0) {
+      return items.map((c, idx) => ({
+        id: c.id || c.code || `crit_${idx}`,
+        label: c.label || c.libelle || c.nom || '',
+        required: Boolean(c.required ?? c.obligatoire),
+      })).filter((c) => c.label);
+    }
+  } catch {
+    // Fallback to built-in checklist items
+  }
+  return INSTALLATION_CHECKLIST_ITEMS;
+}
+
 export async function saveInstallationPv(payload) {
   const signedAt = payload.signed_at || new Date().toISOString();
   const id = payload.id || `pv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const isDesktop =
+    typeof window !== 'undefined' &&
+    (Boolean(window.talentsphereDesktop) || window.location?.protocol === 'file:');
+  const platformName = isDesktop ? 'desktop' : 'web';
   const canonicalPayload = JSON.stringify({
     type: 'installation_pv',
     checklist_version: CHECKLIST_VERSION,
@@ -492,7 +551,7 @@ export async function saveInstallationPv(payload) {
     signature_data_url: payload.signature_data_url || '',
     integrity_hash: integrityHash,
     signed_at: signedAt,
-    platform: 'web',
+    platform: platformName,
     synced: false,
   };
 
@@ -503,10 +562,17 @@ export async function saveInstallationPv(payload) {
   let synced = false;
   try {
     const { data } = await client.post('/api/installations-pv', record);
+    const srv = data?.pv || data;
     synced = true;
     record.synced = true;
-    if (data?.pv?.integrity_hash) {
-      record.integrity_hash = data.pv.integrity_hash;
+    if (srv?.integrity_hash) {
+      record.integrity_hash = srv.integrity_hash;
+    }
+    if (srv?.signed_at) {
+      record.signed_at = srv.signed_at;
+    }
+    if (srv?.id) {
+      record.id = srv.id;
     }
     next = [record, ...current.filter((x) => String(x.id) !== String(record.id))];
     writeLocalInstallationPvs(next);
@@ -683,8 +749,9 @@ export function printInstallationPv(pv) {
       <td style="text-align:center;font-weight:bold;color:${ok ? '#16A34A' : '#64748B'};">${ok ? 'VALIDÉ' : 'NON COCHÉ'}</td>
     </tr>`;
   }).join('');
-  const sigImg = pv.signature_data_url
-    ? `<img src="${pv.signature_data_url}" alt="Signature client" style="max-width:100%;max-height:95px;object-fit:contain;" />`
+  const safeSig = safeImageDataUrl(pv.signature_data_url);
+  const sigImg = safeSig
+    ? `<img src="${safeSig}" alt="Signature client" style="max-width:100%;max-height:95px;object-fit:contain;" />`
     : '<span style="color:#64748B;font-size:11px;">Signature non disponible</span>';
 
   const html = `<!DOCTYPE html>

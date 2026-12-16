@@ -17,7 +17,7 @@ import { spacing } from "../../../theme/spacing";
 import { useThemeStyles } from '../../../theme/useThemeStyles';
 
 export default function SuperAdminDashboard() {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
 
   const { user } = useAuth();
   const entreprises = useEntreprises();
@@ -83,4 +83,3 @@ const makeSForTheme = () => StyleSheet.create({
   row: { flexDirection: "row", gap: 12, marginTop: spacing.md },
   half: { flex: 1 },
 });
-let s = makeSForTheme();

@@ -40,7 +40,7 @@ export default function NotificationBannerHost({
   showBottomTabs = false,
   androidBottomInset = 0,
 }) {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
 
   const ctx = useNotifications();
   if (!ctx) return null;
@@ -227,4 +227,3 @@ const makeSForTheme = () => StyleSheet.create({
     lineHeight: 16,
   },
 });
-let s = makeSForTheme();

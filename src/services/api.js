@@ -1,12 +1,14 @@
 // src/services/api.js
 import axios from "axios";
 import { API_URL as BASE_API_URL } from "../config/env";
+import { isWebCookieAuthMode } from "./http/client";
 
 const API_URL = `${BASE_API_URL}/api`;
 
 const api = axios.create({
   baseURL: API_URL,
   timeout: 15000,
+  withCredentials: isWebCookieAuthMode(),
   headers: {
     "Content-Type": "application/json",
   },

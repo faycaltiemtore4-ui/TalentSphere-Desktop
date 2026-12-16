@@ -1,0 +1,865 @@
+import { QrRhEmployee } from './QrRhEnrollment';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  QrCode,
+  CheckCircle2,
+  AlertTriangle,
+  MapPin,
+  LogIn,
+  ArrowRight,
+  Clock,
+  Smartphone,
+  Eye,
+  EyeOff,
+  RefreshCw,
+} from 'lucide-react';
+import { useAuth } from '../hooks/useAuth';
+import { employesApi } from '../features/employes/api';
+import { pointagesApi } from '../features/pointages/api';
+import { pointeusesApi } from '../features/pointeuses/api';
+import { setAuthToken, isWebCookieAuthMode } from '../services/http/client';
+import { secureStore } from '../services/storage/secureStore';
+import {
+  parseQrPayload,
+  buildUniversalQrUrl,
+  getOrCreateDeviceId,
+  getMobilePlatformName,
+  generateClockEventId,
+  getBrowserPosition,
+  haversineDistanceMeters,
+  getEnrolledMobileInfo,
+  saveEnrolledMobileInfo,
+  enqueueOfflineClock,
+} from '../utils/deviceGeo';
+import {
+  resolveLoginCandidates,
+  getLastLoginIdentifier,
+  saveLastLoginIdentifier,
+} from '../utils/employeeAccount';
+import {
+  pairPointagesIntoSessions,
+  sortPairedSessions,
+} from '../utils/pointagePairing';
+import PairedPointagesTable from './PairedPointagesTable';
+import { colors } from '../theme/colors';
+
+function isTodayClock(raw) {
+  if (!raw) return false;
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return false;
+  const now = new Date();
+  return (
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  );
+}
+
+export default function QrExternalActionScreen({ rawQr, onDone }) {
+  const parsed = parseQrPayload(rawQr);
+  if (isWebCookieAuthMode() && parsed.kind === 'enroll' && parsed.signed) {
+    return <QrRhEmployee key={parsed.raw} parsed={parsed} onDone={onDone} />;
+  }
+  return <ExistingQrExternalActionScreen rawQr={rawQr} onDone={onDone} />;
+}
+
+function ExistingQrExternalActionScreen({ rawQr, onDone }) {
+  const qc = useQueryClient();
+  const { isAuthenticated, token, user, login, refreshProfile } = useAuth();
+  const authed = Boolean(user && (isAuthenticated || token));
+
+  const parsed = useMemo(() => parseQrPayload(rawQr), [rawQr]);
+  const [deviceId] = useState(() => getOrCreateDeviceId());
+  const [enrolledInfo, setEnrolledInfo] = useState(() => getEnrolledMobileInfo());
+
+  const [identifier, setIdentifier] = useState(() => getLastLoginIdentifier());
+  const [password, setPassword] = useState('');
+  const [showPwd, setShowPwd] = useState(false);
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginError, setLoginError] = useState('');
+  const [showFallbackLogin, setShowFallbackLogin] = useState(false);
+  const [serverAuthBlocked, setServerAuthBlocked] = useState(false);
+
+  const [typePointage, setTypePointage] = useState('entree');
+  const manualTypeRef = useRef(false);
+  const autoEnrolledRef = useRef(false);
+  const [gpsStatus, setGpsStatus] = useState(null);
+  const [checkingGps, setCheckingGps] = useState(false);
+  const [actionResult, setActionResult] = useState(null);
+  const [sortKey, setSortKey] = useState('date');
+  const [sortDir, setSortDir] = useState('desc');
+
+  const employeeSelfId = user?.employe_id ?? user?.employee_id ?? user?.employe?.id ?? null;
+  const resolvedEmployeId =
+    enrolledInfo?.employe_id || employeeSelfId || (parsed.kind === 'enroll' ? parsed.employe_id : null);
+  const canAttemptClock = Boolean(authed || (parsed.kind === "clock" && parsed.signed && !parsed.expired));
+  const scanLink = parsed.signed && !parsed.expired ? buildUniversalQrUrl(parsed.raw, window.location.origin) : '';
+  const copyBrowserLink = async () => {
+    try {
+      await navigator.clipboard.writeText(scanLink);
+      setActionResult({ type:'success', title:'Lien copié', message:'Collez-le dans votre navigateur habituel.' });
+    }catch{
+      setActionResult({ type:'error', title:'Copie indisponible', message:'Utilisez « Ouvrir dans le navigateur » dans votre lecteur de QR.' });
+    }
+  };
+
+  useEffect(() => {
+    if (!authed || enrolledInfo?.employe_id || !deviceId) return undefined;
+    let cancelled = false;
+    employesApi
+      .findByDevice(deviceId, { skipAuthLogout: true })
+      .then((emp) => {
+        if (cancelled || !emp?.id) return;
+        const restored = {
+          employe_id: emp.id,
+          entreprise_id: emp.entreprise_id || parsed.entreprise_id || '',
+          matricule: emp.matricule || '',
+          nom: [emp.prenom, emp.nom].filter(Boolean).join(' '),
+          device_id: deviceId,
+          enrolled_at: new Date().toISOString(),
+        };
+        saveEnrolledMobileInfo(restored);
+        setEnrolledInfo(restored);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [authed, deviceId, enrolledInfo?.employe_id, parsed.entreprise_id]);
+
+  const sitesQuery = useQuery({
+    queryKey: ['qr-external-sites', parsed.entreprise_id],
+    queryFn: () =>
+      pointeusesApi
+        .sitesForEntreprise(parsed.entreprise_id || user?.entreprise_id || undefined)
+        .catch(() => []),
+    enabled: Boolean(authed && parsed.kind === 'clock'),
+  });
+
+  const matchedSite = useMemo(() => {
+    const list = sitesQuery.data || [];
+    return (
+      list.find((s) => String(s.id) === String(parsed.site_id)) ||
+      (parsed.site_id
+        ? {
+            id: parsed.site_id,
+            entreprise_id: parsed.entreprise_id || user?.entreprise_id || undefined,
+            nom: `Site #${parsed.site_id}`,
+          }
+        : null)
+    );
+  }, [sitesQuery.data, parsed.site_id, parsed.entreprise_id, user?.entreprise_id]);
+
+  const recentClocksQuery = useQuery({
+    queryKey: ['qr-external-clocks', parsed.entreprise_id || user?.entreprise_id, resolvedEmployeId || 'self'],
+    queryFn: async () => {
+      try {
+        const res = await pointagesApi.list({
+          methode: 'qrcode',
+          limit: 50,
+          ...((parsed.entreprise_id || user?.entreprise_id)
+            ? { entreprise_id: parsed.entreprise_id || user?.entreprise_id }
+            : {}),
+          ...(resolvedEmployeId ? { employe_id: resolvedEmployeId } : {}),
+        });
+        return res.items || [];
+      } catch {
+        return [];
+      }
+    },
+    enabled: Boolean(authed && parsed.kind === 'clock'),
+  });
+
+  useEffect(() => {
+    if (manualTypeRef.current) return;
+    const list = recentClocksQuery.data || [];
+    const todayLatest = list.find((pt) =>
+      isTodayClock(pt.date_heure || pt.horodatage || pt.date || pt.created_at)
+    );
+    if (!todayLatest) return;
+    const lastType = String(todayLatest.type_pointage || todayLatest.type || '').toLowerCase();
+    if (lastType === 'entree') setTypePointage('sortie');
+    else if (lastType === 'sortie') setTypePointage('entree');
+  }, [recentClocksQuery.data]);
+
+  const enrollMutation = useMutation({
+    mutationFn: ({ employeId, payload }) =>
+      employesApi.enrollMobile(employeId, payload, { skipAuthLogout: !authed }),
+    onSuccess: async (res, vars) => {
+      setServerAuthBlocked(false);
+      if (res?.token && !isWebCookieAuthMode()) {
+        setAuthToken(res.token);
+        await secureStore.setToken(res.token).catch(() => {});
+      }
+      const resolvedNom =
+        [res?.employe?.prenom || res?.prenom, res?.employe?.nom || res?.nom]
+          .filter(Boolean)
+          .join(' ') ||
+        (parsed.matricule ? `Matricule ${parsed.matricule}` : `Employé #${vars.employeId}`);
+      const nextInfo = {
+        employe_id: vars.employeId,
+        entreprise_id: parsed.entreprise_id || user?.entreprise_id || '',
+        matricule: parsed.matricule || res?.matricule || res?.employe?.matricule || '',
+        nom: resolvedNom,
+        device_id: deviceId,
+        enrolled_at: new Date().toISOString(),
+      };
+      saveEnrolledMobileInfo(nextInfo);
+      setEnrolledInfo(nextInfo);
+      refreshProfile?.().catch(() => {});
+      qc.invalidateQueries({ queryKey: ['employes'] });
+      setActionResult({
+        type: 'success',
+        title: 'Téléphone enrôlé',
+        message:
+          res?.message ||
+          `Cet appareil (${deviceId}) est maintenant lié à ${resolvedNom}. Vous pouvez scanner le QR d'un site avec Google Lens ou votre caméra pour pointer.`,
+      });
+    },
+    onError: (err) => {
+      if (err?.status === 401) {
+        setServerAuthBlocked(true);
+        setActionResult({
+          type: 'error',
+          title: 'Autorisation serveur requise (401)',
+          message:
+            "Les RH doivent ouvrir une session autorisée pour enrôler ce téléphone. Ensuite, vous pourrez pointer sans vous connecter.",
+        });
+        return;
+      }
+      setActionResult({
+        type: 'error',
+        title: "Échec de l'enrôlement",
+        message: err?.message || "Impossible d'enrôler cet appareil.",
+      });
+    },
+  });
+
+  useEffect(() => {
+    if (
+      !authed || parsed.kind !== 'enroll' ||
+      !parsed.valid ||
+      parsed.expired ||
+      autoEnrolledRef.current ||
+      enrollMutation.isPending ||
+      actionResult
+    ) {
+      return;
+    }
+    autoEnrolledRef.current = true;
+    const plat = getMobilePlatformName();
+    enrollMutation.mutate({
+      employeId: parsed.employe_id,
+      payload: {
+        device_id: deviceId,
+        qr_token: parsed.raw,
+        platform: plat === 'web' ? 'android' : plat,
+        entreprise_id: parsed.entreprise_id || user?.entreprise_id || undefined,
+      },
+    });
+  }, [authed, parsed, deviceId, user?.entreprise_id, enrollMutation, actionResult]);
+
+  const clockMutation = useMutation({
+    mutationFn: (payload) =>
+      pointagesApi.pointageMobile(payload, { skipAuthLogout: !authed }),
+    onSuccess: (res) => {
+      setServerAuthBlocked(false);
+      qc.invalidateQueries({ queryKey: ['qr-external-clocks'] });
+      qc.invalidateQueries({ queryKey: ['qr-recent-clocks'] });
+      qc.invalidateQueries({ queryKey: ['pointages'] });
+      qc.invalidateQueries({ queryKey: ['presences'] });
+      if (!enrolledInfo && res?.employe?.id) {
+        const restored = {
+          employe_id: res.employe.id,
+          entreprise_id: res.employe.entreprise_id || parsed.entreprise_id || '',
+          matricule: res.employe.matricule || '',
+          nom: [res.employe.prenom, res.employe.nom].filter(Boolean).join(' '),
+          device_id: deviceId,
+          enrolled_at: new Date().toISOString(),
+        };
+        saveEnrolledMobileInfo(restored);
+        setEnrolledInfo(restored);
+      }
+      const nextType = typePointage === 'entree' ? 'sortie' : 'entree';
+      manualTypeRef.current = false;
+      setTypePointage(nextType);
+      setActionResult({
+        type: 'success',
+        title: `Pointage ${typePointage === 'sortie' ? 'Sortie' : 'Entrée'} enregistré`,
+        message:
+          res?.message ||
+          `Votre ${typePointage === 'sortie' ? 'sortie' : 'entrée'} sur ${matchedSite?.nom || 'le site'} est validée.`,
+      });
+    },
+    onError: (err, payload) => {
+      if (err?.status === 401) {
+        setServerAuthBlocked(true);
+        setActionResult({
+          type: 'error',
+          title: 'Autorisation serveur requise (401)',
+          message:
+            "Le serveur backend exige actuellement une session connectée pour enregistrer ce pointage. Connectez-vous ci-dessous ou autorisez device_id sur /api/pointages/mobile.",
+        });
+        return;
+      }
+      const transient =
+        !err?.status ||
+        err.status >= 500 ||
+        err.code === 'ECONNABORTED' ||
+        navigator.onLine === false;
+      if (transient) {
+        enqueueOfflineClock({
+          site_nom: matchedSite?.nom || 'Site',
+          payload: { ...payload, horodatage: payload?.horodatage || new Date().toISOString() },
+        });
+        setActionResult({
+          type: 'success',
+          title: 'Pointage sauvegardé hors ligne',
+          message:
+            'Connexion momentanément indisponible — votre pointage sera synchronisé automatiquement dès le retour du réseau.',
+        });
+        return;
+      }
+      setActionResult({
+        type: 'error',
+        title: 'Pointage refusé',
+        message: err?.message || 'Impossible de valider votre pointage.',
+      });
+    },
+  });
+
+  const handleClockSubmit = async () => {
+    if (!matchedSite?.id) return;
+    setActionResult(null);
+    setCheckingGps(true);
+    try {
+      const pos = await getBrowserPosition();
+      setGpsStatus(pos);
+      if (
+        matchedSite.latitude != null &&
+        matchedSite.longitude != null &&
+        matchedSite.latitude !== '' &&
+        matchedSite.longitude !== '' &&
+        Number.isFinite(Number(matchedSite.latitude)) &&
+        Number.isFinite(Number(matchedSite.longitude))
+      ) {
+        const dist = haversineDistanceMeters(
+          pos.latitude,
+          pos.longitude,
+          matchedSite.latitude,
+          matchedSite.longitude
+        );
+        const rayon = Number(matchedSite.rayon_metres) > 0 ? Number(matchedSite.rayon_metres) : 100;
+        if (Number.isFinite(dist) && dist > rayon) {
+          setActionResult({
+            type: 'error',
+            title: 'Hors zone autorisée',
+            message: `Vous êtes à ${dist} m de ${matchedSite.nom} (rayon autorisé : ${rayon} m).`,
+          });
+          return;
+        }
+      }
+      clockMutation.mutate({
+        methode: 'qrcode',
+        event_id: generateClockEventId(),
+        site_id: matchedSite.id,
+        employe_id: resolvedEmployeId || undefined,
+        qr_token: parsed.raw,
+        device_id: deviceId,
+        type_pointage: typePointage,
+        latitude: pos.latitude,
+        longitude: pos.longitude,
+        accuracy: pos.accuracy,
+        is_mocked: Boolean(pos.is_mocked),
+      });
+    } catch (geoErr) {
+      setActionResult({
+        type: 'error',
+        title: 'Position GPS requise',
+        message:
+          geoErr?.message || 'Activez la géolocalisation pour valider votre présence sur site.',
+      });
+    } finally {
+      setCheckingGps(false);
+    }
+  };
+
+  const handleQuickLogin = async (e) => {
+    e.preventDefault();
+    const candidates = resolveLoginCandidates(identifier);
+    if (candidates.length === 0 || !password) {
+      setLoginError('Saisissez votre identifiant et votre mot de passe.');
+      return;
+    }
+    setLoginBusy(true);
+    setLoginError('');
+    try {
+      await login(candidates[0], password);
+      saveLastLoginIdentifier(identifier);
+      setServerAuthBlocked(false);
+      setShowFallbackLogin(false);
+      if (parsed.kind === 'enroll') {
+        autoEnrolledRef.current = false;
+        setActionResult(null);
+      }
+    } catch (err) {
+      setLoginError(err?.message || 'Identifiants invalides.');
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
+  const pairedRows = useMemo(() => {
+    const raw = recentClocksQuery.data || [];
+    const sessions = pairPointagesIntoSessions(raw);
+    return sortPairedSessions(sessions, sortKey, sortDir).slice(0, 12);
+  }, [recentClocksQuery.data, sortKey, sortDir]);
+
+  const handleSortChange = (key) => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setSortKey(key);
+      setSortDir('desc');
+    }
+  };
+
+  const renderFallbackLoginForm = () => (
+    <form
+      onSubmit={handleQuickLogin}
+      style={{
+        marginTop: 12,
+        paddingTop: 12,
+        borderTop: `1px solid ${colors.border}`,
+      }}
+    >
+      <div style={{ fontSize: 12.5, color: colors.textMuted, marginBottom: 8 }}>
+        Connexion de secours (si le serveur refuse l&apos;accès sans session) :
+      </div>
+      <input
+        className="input"
+        type="text"
+        placeholder="Email, téléphone ou matricule"
+        autoComplete="username"
+        autoCapitalize="none"
+        value={identifier}
+        onChange={(e) => setIdentifier(e.target.value)}
+      />
+      <div style={{ position: 'relative', marginBottom: 10 }}>
+        <input
+          className="input"
+          type={showPwd ? 'text' : 'password'}
+          placeholder="Mot de passe"
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          style={{ marginBottom: 0, paddingRight: 42 }}
+        />
+        <button
+          type="button"
+          onClick={() => setShowPwd((v) => !v)}
+          aria-label="Afficher ou masquer le mot de passe"
+          style={{
+            position: 'absolute',
+            right: 10,
+            top: '50%',
+            transform: 'translateY(-50%)',
+            background: 'none',
+            border: 'none',
+            cursor: 'pointer',
+            color: colors.textMuted,
+          }}
+        >
+          {showPwd ? <EyeOff size={17} /> : <Eye size={17} />}
+        </button>
+      </div>
+      {loginError && (
+        <div style={{ color: colors.dangerText, fontSize: 13, marginBottom: 10 }}>
+          {loginError}
+        </div>
+      )}
+      <button
+        type="submit"
+        className="btn"
+        disabled={loginBusy}
+        style={{ backgroundColor: parsed.kind === 'enroll' ? colors.primary : colors.teal }}
+      >
+        <LogIn size={17} />
+        <span>
+          {loginBusy
+            ? 'Connexion...'
+            : parsed.kind === 'enroll'
+              ? 'Se connecter et finaliser'
+              : 'Se connecter et pointer'}
+        </span>
+      </button>
+    </form>
+  );
+
+  return (
+    <div
+      style={{
+        minHeight: '100vh',
+        backgroundColor: colors.background,
+        padding: '20px 16px 36px',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+      }}
+    >
+      <div style={{ width: '100%', maxWidth: 520 }}>
+        <div
+          style={{
+            backgroundColor: colors.card,
+            borderRadius: 16,
+            border: `1px solid ${colors.border}`,
+            padding: 20,
+            boxShadow: '0 8px 24px rgba(15, 23, 42, 0.08)',
+            marginBottom: 16,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+            <div
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: 10,
+                backgroundColor: parsed.kind === 'enroll' ? colors.accentSurface : colors.tealSoft,
+                color: parsed.kind === 'enroll' ? colors.primary : colors.teal,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              {parsed.kind === 'enroll' ? <Smartphone size={20} /> : <QrCode size={20} />}
+            </div>
+            <div>
+              <div style={{ fontSize: 17, fontWeight: 700, color: colors.text }}>
+                {parsed.kind === 'enroll'
+                  ? 'Enrôlement par appareil unique'
+                  : parsed.kind === 'clock'
+                    ? 'Pointage QR Code'
+                    : 'QR Code TalentSphere'}
+              </div>
+              <div style={{ fontSize: 12.5, color: colors.textMuted }}>
+                {parsed.kind === 'enroll'
+                  ? parsed.matricule
+                    ? `Matricule : ${parsed.matricule}`
+                    : `Employé #${parsed.employe_id || ''}`
+                  : matchedSite?.nom || `Site #${parsed.site_id || ''}`}
+              </div>
+            </div>
+          </div>
+
+          <div
+            style={{
+              padding: '8px 10px',
+              borderRadius: 8,
+              backgroundColor: colors.surfaceMuted,
+              border: `1px solid ${colors.border}`,
+              fontSize: 12,
+              color: colors.textMuted,
+              marginBottom: 12,
+              wordBreak: 'break-all',
+            }}
+          >
+            Identifiant unique de l&apos;appareil : <strong style={{ color: colors.text }}>{deviceId}</strong>
+          </div>
+
+          {!parsed.valid || parsed.kind === 'unknown' || parsed.expired ? (
+            <div
+              style={{
+                padding: 12,
+                borderRadius: 10,
+                backgroundColor: colors.dangerSoft,
+                border: `1px solid ${colors.dangerBorder}`,
+                color: colors.dangerText,
+                fontSize: 13.5,
+                display: 'flex',
+                gap: 8,
+                alignItems: 'flex-start',
+              }}
+            >
+              <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 1 }} />
+              <span>
+                {parsed.expired
+                  ? 'Ce QR Code signé a expiré. Demandez au service RH de le régénérer.'
+                  : "Ce QR Code n'est pas valide ou est incomplet."}
+              </span>
+            </div>
+          ) : parsed.kind === 'enroll' ? (
+            <div>
+              {enrollMutation.isPending ? (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '10px 0',
+                    color: colors.textMuted,
+                    fontSize: 14,
+                  }}
+                >
+                  <div className="spinner" style={{ width: 22, height: 22 }} />
+                  <span>Association du téléphone après validation des RH…</span>
+                </div>
+              ) : actionResult ? (
+                <div
+                  style={{
+                    padding: 14,
+                    borderRadius: 10,
+                    backgroundColor:
+                      actionResult.type === 'success' ? colors.successSoft : colors.dangerSoft,
+                    border: `1px solid ${
+                      actionResult.type === 'success' ? colors.successBorder : colors.dangerBorder
+                    }`,
+                    color:
+                      actionResult.type === 'success' ? colors.successText : colors.dangerText,
+                    fontSize: 13.5,
+                    lineHeight: '20px',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      fontWeight: 700,
+                      marginBottom: 4,
+                    }}
+                  >
+                    {actionResult.type === 'success' ? (
+                      <CheckCircle2 size={18} />
+                    ) : (
+                      <AlertTriangle size={18} />
+                    )}
+                    <span>{actionResult.title}</span>
+                  </div>
+                  <div>{actionResult.message}</div>
+                </div>
+              ) : null}
+
+              {actionResult?.type === 'error' && (
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ flex: 1, minWidth: 160, backgroundColor: colors.primary }}
+                    onClick={() => {
+                      autoEnrolledRef.current = false;
+                      setActionResult(null);
+                    }}
+                  >
+                    <RefreshCw size={15} />
+                    <span>Réessayer avec l&apos;ID appareil</span>
+                  </button>
+                  {!authed && !showFallbackLogin && (
+                    <button
+                      type="button"
+                      onClick={() => setShowFallbackLogin(true)}
+                      style={{
+                        flex: 1,
+                        minWidth: 160,
+                        padding: '10px 12px',
+                        borderRadius: 10,
+                        border: `1px solid ${colors.border}`,
+                        backgroundColor: colors.surfaceMuted,
+                        color: colors.text,
+                        fontSize: 13,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Se connecter (secours)
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {!authed && showFallbackLogin && renderFallbackLoginForm()}
+            </div>
+          ) : !canAttemptClock ? (
+            <div>
+              <div
+                style={{
+                  padding: 12,
+                  borderRadius: 10,
+                  backgroundColor: colors.warningSoft,
+                  border: `1px solid ${colors.warningBorder}`,
+                  color: colors.warningText,
+                  fontSize: 13,
+                  lineHeight: '19px',
+                  marginBottom: 10,
+                }}
+              >
+                Utilisez le QR signé du site sur le téléphone enrôlé par les RH. Connectez-vous si les RH doivent initialiser ce téléphone.
+              </div>
+              {renderFallbackLoginForm()}
+            </div>
+          ) : (
+            <div>
+              {enrolledInfo && (
+                <div
+                  style={{
+                    padding: '8px 10px',
+                    borderRadius: 8,
+                    backgroundColor: colors.tealSoft,
+                    border: `1px solid ${colors.tealBorder}`,
+                    color: colors.tealText,
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    marginBottom: 12,
+                  }}
+                >
+                  Appareil reconnu : {enrolledInfo.nom || `Employé #${enrolledInfo.employe_id}`}
+                </div>
+              )}
+
+              {actionResult && (
+                <div
+                  style={{
+                    padding: 12,
+                    borderRadius: 10,
+                    marginBottom: 12,
+                    backgroundColor:
+                      actionResult.type === 'success' ? colors.successSoft : colors.dangerSoft,
+                    border: `1px solid ${
+                      actionResult.type === 'success' ? colors.successBorder : colors.dangerBorder
+                    }`,
+                    color:
+                      actionResult.type === 'success' ? colors.successText : colors.dangerText,
+                    fontSize: 13.5,
+                    lineHeight: '19px',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 7,
+                      fontWeight: 700,
+                      marginBottom: 3,
+                    }}
+                  >
+                    {actionResult.type === 'success' ? (
+                      <CheckCircle2 size={17} />
+                    ) : (
+                      <AlertTriangle size={17} />
+                    )}
+                    <span>{actionResult.title}</span>
+                  </div>
+                  <div>{actionResult.message}</div>
+                </div>
+              )}
+
+              <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+                {[
+                  ['entree', 'Entrée'],
+                  ['sortie', 'Sortie'],
+                ].map(([k, lbl]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => {
+                      manualTypeRef.current = true;
+                      setTypePointage(k);
+                    }}
+                    style={{
+                      flex: 1,
+                      padding: 12,
+                      borderRadius: 10,
+                      border: `1px solid ${typePointage === k ? colors.teal : colors.border}`,
+                      backgroundColor: typePointage === k ? colors.teal : colors.surfaceMuted,
+                      color: typePointage === k ? '#fff' : colors.text,
+                      fontWeight: 700,
+                      fontSize: 14.5,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                className="btn"
+                style={{ backgroundColor: colors.primary }}
+                disabled={checkingGps || clockMutation.isPending}
+                onClick={handleClockSubmit}
+              >
+                <MapPin size={17} />
+                <span>
+                  {checkingGps
+                    ? 'Vérification GPS...'
+                    : clockMutation.isPending
+                      ? 'Enregistrement...'
+                      : `Valider mon pointage (${typePointage === 'sortie' ? 'Sortie' : 'Entrée'})`}
+                </span>
+              </button>
+
+              {gpsStatus && (
+                <div style={{ fontSize: 11.5, color: colors.textMuted, marginTop: 8, textAlign: 'center' }}>
+                  Position vérifiée (±{gpsStatus.accuracy} m)
+                </div>
+              )}
+
+              {serverAuthBlocked && !authed && (
+                <p>Si le lecteur ouvre un navigateur intégré, choisissez « Ouvrir dans le navigateur » et utilisez le même navigateur que lors de l’enrôlement.</p>
+              )}
+              {scanLink && !authed && (
+                <button type="button" className="btn" onClick={copyBrowserLink}>Copier le lien pour Chrome ou Safari</button>
+              )}
+              {serverAuthBlocked && !authed && renderFallbackLoginForm()}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={onDone}
+            style={{
+              width: '100%',
+              marginTop: 14,
+              padding: '10px 12px',
+              borderRadius: 10,
+              border: `1px solid ${colors.border}`,
+              backgroundColor: colors.surfaceMuted,
+              color: colors.text,
+              fontSize: 13,
+              fontWeight: 600,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+            }}
+          >
+            <span>Accéder à l&apos;application complète</span>
+            <ArrowRight size={15} />
+          </button>
+        </div>
+
+        {authed && parsed.kind === 'clock' && (
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 8 }}>
+              <Clock size={16} color={colors.teal} />
+              <span style={{ fontSize: 14.5, fontWeight: 700, color: colors.text }}>
+                Vos pointages QR (Entrée / Sortie)
+              </span>
+            </div>
+            <PairedPointagesTable
+              sessions={pairedRows}
+              showEmployee={false}
+              sortKey={sortKey}
+              sortDir={sortDir}
+              onSortChange={handleSortChange}
+              emptyMessage="Aucun pointage QR récent."
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

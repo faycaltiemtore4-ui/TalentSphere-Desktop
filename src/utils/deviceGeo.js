@@ -1,3 +1,5 @@
+import { normalizeQrWebBase, qrWebLink, qrFromWebUrl } from './qrWebLink';
+export { normalizeQrWebBase } from './qrWebLink';
 import { isMobilePhoneDevice } from './platform';
 
 const DEVICE_ID_KEY = 'talentsphere_device_uid';
@@ -131,6 +133,69 @@ export async function getBrowserPosition() {
   }
 }
 
+export function getMobilePlatformName() {
+  if (typeof navigator === 'undefined') return 'web';
+  const ua = String(navigator.userAgent || '').toLowerCase();
+  if (/android/.test(ua)) return 'android';
+  if (/iphone|ipad|ipod/.test(ua)) return 'ios';
+  return 'web';
+}
+
+const PUBLIC_QR_URL_KEY = 'talentsphere_public_qr_url';
+const qrLoopbackAllowed = Boolean(import.meta.env.DEV || import.meta.env.VITE_QR_ALLOW_LOOPBACK === '1');
+
+export function getPublicQrBaseUrl() {
+  let current = '';
+  try {
+    if (typeof window !== 'undefined') {
+      const saved = normalizeQrWebBase(window.localStorage?.getItem(PUBLIC_QR_URL_KEY), qrLoopbackAllowed);
+      if (saved) return saved;
+      if (!window.talentsphereDesktop) current = normalizeQrWebBase(window.location?.origin, qrLoopbackAllowed);
+    }
+  } catch {}
+  return normalizeQrWebBase(import.meta.env.VITE_PUBLIC_WEB_URL, qrLoopbackAllowed) || current;
+}
+
+export function setPublicQrBaseUrl(value) {
+  const clean = normalizeQrWebBase(value, qrLoopbackAllowed);
+  if (!clean) return '';
+  try { window.localStorage?.setItem(PUBLIC_QR_URL_KEY,clean); } catch {}
+  return clean;
+}
+
+export function buildUniversalQrUrl(token, base) {
+  return qrWebLink(token,base || getPublicQrBaseUrl(),qrLoopbackAllowed);
+}
+
+export function extractRawQrToken(raw) {
+  const txt = String(raw || '').trim();
+  if (!txt) return '';
+  const qrLinkToken = qrFromWebUrl(txt);
+  if (qrLinkToken) return qrLinkToken;
+  if (txt.startsWith('TSEMP|') || txt.startsWith('TSQR|')) return txt;
+  try {
+    if (/^https?:\/\//i.test(txt)) {
+      const url = new URL(txt);
+      const fromQuery = url.searchParams.get('qr') || url.searchParams.get('token');
+      if (fromQuery) return fromQuery.trim();
+      const hashQueryIdx = url.hash.indexOf('?');
+      if (hashQueryIdx >= 0) {
+        const hp = new URLSearchParams(url.hash.slice(hashQueryIdx + 1));
+        const fromHash = hp.get('qr') || hp.get('token');
+        if (fromHash) return fromHash.trim();
+      }
+    } else if (txt.includes('qr=')) {
+      const qIdx = txt.indexOf('?');
+      const params = new URLSearchParams(qIdx >= 0 ? txt.slice(qIdx + 1) : txt);
+      const fromParam = params.get('qr') || params.get('token');
+      if (fromParam) return fromParam.trim();
+    }
+  } catch {
+    // fallback to raw string
+  }
+  return txt;
+}
+
 export function buildSiteQrPayload(site) {
   return `TSQR|${site.entreprise_id || ''}|${site.id}`;
 }
@@ -140,41 +205,58 @@ export function buildEmployeeEnrollQrPayload(emp, entrepriseId) {
 }
 
 export function parseSiteQrPayload(raw) {
-  const txt = String(raw || '').trim();
+  const txt = extractRawQrToken(raw);
   if (txt.startsWith('TSQR|')) {
-    const [, entreprise_id, site_id] = txt.split('|');
-    return { entreprise_id: entreprise_id || null, site_id: site_id || null };
+    const [, entreprise_id, site_id, expStr, hmac] = txt.split('|');
+    const expSec = Number(expStr);
+    return {
+      entreprise_id: entreprise_id || null,
+      site_id: site_id || null,
+      signed: Boolean(hmac),
+      expires_at: Number.isFinite(expSec) && expSec > 0 ? new Date(expSec * 1000).toISOString() : null,
+      expired: Number.isFinite(expSec) && expSec > 0 ? Date.now() > expSec * 1000 : false,
+    };
   }
-  return { site_id: txt || null };
+  return { site_id: txt || null, signed: false, expires_at: null, expired: false };
 }
 
 export function parseQrPayload(raw) {
-  const txt = String(raw || '').trim();
+  const txt = extractRawQrToken(raw);
   if (txt.startsWith('TSEMP|')) {
-    const [, entreprise_id, employe_id, matricule] = txt.split('|');
+    const [, entreprise_id, employe_id, matricule, expStr, hmac] = txt.split('|');
+    const expSec = Number(expStr);
+    const expired = Number.isFinite(expSec) && expSec > 0 ? Date.now() > expSec * 1000 : false;
     return {
       kind: 'enroll',
       entreprise_id: entreprise_id || null,
       employe_id: employe_id || null,
       matricule: matricule || null,
-      valid: Boolean(employe_id),
+      signed: Boolean(hmac),
+      expires_at: Number.isFinite(expSec) && expSec > 0 ? new Date(expSec * 1000).toISOString() : null,
+      expired,
+      valid: Boolean(employe_id) && !expired,
       raw: txt,
     };
   }
   if (txt.startsWith('TSQR|')) {
-    const [, entreprise_id, site_id] = txt.split('|');
+    const [, entreprise_id, site_id, expStr, hmac] = txt.split('|');
+    const expSec = Number(expStr);
+    const expired = Number.isFinite(expSec) && expSec > 0 ? Date.now() > expSec * 1000 : false;
     return {
       kind: 'clock',
       entreprise_id: entreprise_id || null,
       site_id: site_id || null,
-      valid: Boolean(site_id),
+      signed: Boolean(hmac),
+      expires_at: Number.isFinite(expSec) && expSec > 0 ? new Date(expSec * 1000).toISOString() : null,
+      expired,
+      valid: Boolean(site_id) && !expired,
       raw: txt,
     };
   }
   if (/^\d+$/.test(txt)) {
-    return { kind: 'clock', entreprise_id: null, site_id: txt, valid: true, raw: txt };
+    return { kind: 'clock', entreprise_id: null, site_id: txt, signed: false, expires_at: null, expired: false, valid: true, raw: txt };
   }
-  return { kind: 'unknown', entreprise_id: null, site_id: null, valid: false, raw: txt };
+  return { kind: 'unknown', entreprise_id: null, site_id: null, signed: false, expires_at: null, expired: false, valid: false, raw: txt };
 }
 
 const ENROLLED_EMP_KEY = 'talentsphere_enrolled_emp';
@@ -212,19 +294,35 @@ export function getOfflineClockQueue() {
   }
 }
 
+export function generateClockEventId() {
+  if (typeof globalThis !== 'undefined' && globalThis.crypto?.randomUUID) {
+    return globalThis.crypto.randomUUID();
+  }
+  const rand = Math.random().toString(36).slice(2, 10);
+  return `evt_${Date.now().toString(36)}_${rand}`;
+}
+
 export function enqueueOfflineClock(entry) {
   try {
     const current = getOfflineClockQueue();
     const id =
       entry?.id ||
       `QRQ-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    const payload = entry?.payload || {};
+    const eventId = payload.event_id || generateClockEventId();
+    const queuedAt = entry?.queued_at || payload.horodatage || new Date().toISOString();
     const next = [
       ...current.slice(-49),
       {
         id,
-        queued_at: entry?.queued_at || new Date().toISOString(),
+        queued_at: queuedAt,
         site_nom: entry?.site_nom || 'Site',
-        payload: entry?.payload || {},
+        payload: {
+          ...payload,
+          event_id: eventId,
+          offline: true,
+          horodatage: payload.horodatage || queuedAt,
+        },
       },
     ];
     window.localStorage.setItem(QR_OFFLINE_QUEUE_KEY, JSON.stringify(next));

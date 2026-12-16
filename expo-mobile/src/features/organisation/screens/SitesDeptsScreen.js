@@ -35,7 +35,7 @@ import { spacing, radius } from '../../../theme/spacing';
 import { useThemeStyles } from '../../../theme/useThemeStyles';
 
 export default function SitesDeptsScreen() {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
 
   const qc = useQueryClient();
   const { user } = useAuth();
@@ -699,4 +699,3 @@ const makeSForTheme = () => StyleSheet.create({
   closeBtn: { padding: 14, alignItems: 'center' },
   closeBtnText: { color: colors.danger, fontSize: 15, fontWeight: '700' },
 });
-let s = makeSForTheme();

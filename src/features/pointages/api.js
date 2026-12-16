@@ -13,24 +13,34 @@ export const pointagesApi = {
       Object.entries(normalized).filter(([, v]) => v !== '' && v !== null && v !== undefined)
     );
     const { data } = await client.get('/api/pointages', { params: cleanParams });
-    if (Array.isArray(data)) return { items: data, total: data.length };
+    if (Array.isArray(data)) {
+      return {
+        items: data,
+        total: data.length,
+        limit: Number(cleanParams.limit || data.length || 50),
+        skip: Number(cleanParams.skip || 0),
+      };
+    }
+    const items = data?.items || data?.pointages || data?.data || [];
     return {
-      items: data?.pointages || data?.items || data?.data || [],
-      total: data?.total ?? (data?.pointages?.length || 0),
+      items,
+      total: Number(data?.total ?? items.length),
+      limit: Number(data?.limit ?? cleanParams.limit ?? 50),
+      skip: Number(data?.skip ?? cleanParams.skip ?? 0),
     };
   },
   listAll: async (params = {}) => {
     const limit = Math.min(1000, Math.max(100, Number(params.limit) || 500));
-    const maxPages = 10;
+    const maxPages = 25;
     const all = [];
     const seenIds = new Set();
 
     for (let page = 1; page <= maxPages; page += 1) {
+      const skip = (page - 1) * limit;
       const res = await pointagesApi.list({
         ...params,
         limit,
-        page,
-        offset: (page - 1) * limit,
+        skip,
       });
       const chunk = Array.isArray(res?.items) ? res.items : [];
       let added = 0;
@@ -49,8 +59,15 @@ export const pointagesApi = {
     }
     return all;
   },
-  pointageMobile: async (payload) => {
-    const { data } = await client.post('/api/pointages/mobile', payload);
+  pointageMobile: async (payload, config = {}) => {
+    const { data } = await client.post('/api/pointages/mobile', payload, config);
+    return data;
+  },
+  rapportsPaie: async (params = {}) => {
+    const cleanParams = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== '' && v !== null && v !== undefined)
+    );
+    const { data } = await client.get('/api/rapports/paie', { params: cleanParams });
     return data;
   },
   presences: async (params = {}) => {
@@ -73,7 +90,7 @@ export const pointagesApi = {
   },
   demanderJustification: async (employeId, date, motif) => {
     const { data } = await client.post(
-      `/api/presences/${employeId}/${encodeURIComponent(date)}/justifier`,
+      `/api/presences/${employeId}/${encodeURIComponent(date)}/demander-justification`,
       { motif }
     );
     return data;

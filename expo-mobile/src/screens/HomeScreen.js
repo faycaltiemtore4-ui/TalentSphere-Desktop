@@ -7,14 +7,18 @@ import { colors } from "../theme/colors";
 import { useThemeStyles } from '../theme/useThemeStyles';
 
 export default function HomeScreen({ setIsAuthenticated, navigation }) {
-  styles = useThemeStyles(makeStylesForTheme);
+  const styles = useThemeStyles(makeStylesForTheme);
 
   const [user, setUser] = useState(null);
 
   useEffect(() => {
     const loadUser = async () => {
-      const userStr = await AsyncStorage.getItem("@TalentSphere:user");
-      if (userStr) setUser(JSON.parse(userStr));
+      try {
+        const userStr = await AsyncStorage.getItem("@TalentSphere:user");
+        if (userStr) setUser(JSON.parse(userStr));
+      } catch {
+        setUser(null);
+      }
     };
     loadUser();
   }, []);
@@ -101,4 +105,3 @@ const makeStylesForTheme = () => StyleSheet.create({
   },
   buttonText: { color: "#fff", fontSize: 16, fontWeight: "bold" },
 });
-let styles = makeStylesForTheme();

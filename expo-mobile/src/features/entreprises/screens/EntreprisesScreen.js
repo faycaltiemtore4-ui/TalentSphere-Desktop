@@ -9,7 +9,7 @@ import { spacing } from '../../../theme/spacing';
 import { useThemeStyles } from '../../../theme/useThemeStyles';
 
 export default function EntreprisesScreen() {
-  styles = useThemeStyles(makeStylesForTheme);
+  const styles = useThemeStyles(makeStylesForTheme);
 
   const { data = [], isLoading, error, refetch, isRefetching } = useEntreprises();
 
@@ -45,4 +45,3 @@ const makeStylesForTheme = () => StyleSheet.create({
   muted: { color: colors.textMuted },
   badge: { marginTop: 8 },
 });
-let styles = makeStylesForTheme();

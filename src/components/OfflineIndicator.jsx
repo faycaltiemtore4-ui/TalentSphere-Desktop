@@ -32,7 +32,7 @@ export default function OfflineIndicator() {
       }}
     >
       <WifiOff size={14} />
-      <span>Hors ligne — données en cache utilisées</span>
+      <span>Hors connexion — reconnexion requise pour actualiser</span>
     </div>
   );
 }

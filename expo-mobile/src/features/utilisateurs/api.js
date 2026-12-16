@@ -44,6 +44,12 @@ export const utilisateursApi = {
     });
     return data;
   },
+  setPermissionsBatch: async (id, permissions) => {
+    const { data } = await client.put(`/api/admin/utilisateurs/${id}/permissions`, {
+      permissions,
+    });
+    return data;
+  },
   resetPermission: async (id, permission) => {
     const { data } = await client.delete(
       `/api/admin/utilisateurs/${id}/permissions/${encodeURIComponent(permission)}`

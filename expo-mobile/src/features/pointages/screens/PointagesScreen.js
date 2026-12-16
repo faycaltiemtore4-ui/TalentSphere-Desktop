@@ -29,6 +29,12 @@ import { notify } from '../../../utils/notifyBus';
 import { useScope, useResolvedEntId } from '../../../context/ScopeContext';
 import { useScope as useAuthScope } from '../../../hooks/useScope';
 import ModuleScopeBar from '../../../components/ModuleScopeBar';
+import PairedPointagesTable from '../../../components/PairedPointagesTable';
+import {
+  isPtRetard as isPairedPtRetard,
+  pairPointagesIntoSessions,
+  sortPairedSessions,
+} from '../../../utils/pointagePairing';
 import Card from '../../../components/ui/Card';
 import Badge from '../../../components/ui/Badge';
 import Button from '../../../components/ui/Button';
@@ -36,6 +42,7 @@ import { Loading, EmptyState, ErrorState } from '../../../components/feedback/St
 import { colors } from '../../../theme/colors';
 import { spacing, radius } from '../../../theme/spacing';
 import { useThemeStyles } from '../../../theme/useThemeStyles';
+import { useI18n } from '../../../context/I18nContext';
 
 function formatDateTime(raw) {
   if (!raw) return { date: '—', time: '—' };
@@ -55,23 +62,32 @@ function getPointeuseKey(p) {
   return String(p?.id ?? getPointeuseSerial(p));
 }
 
-export default function PointagesScreen({ defaultMethode = '' }) {
-  s = useThemeStyles(makeSForTheme);
+export default function PointagesScreen({ defaultMethode = '', onNavigateAdmin }) {
+  const s = useThemeStyles(makeSForTheme);
+  const { t } = useI18n();
 
   const qc = useQueryClient();
   const { user } = useAuth();
   const employeeSelf = user?.role === ROLES.EMPLOYE;
   const employeeSelfId = user?.employe_id ?? user?.employee_id ?? null;
   const isSuperAdmin = user?.role === ROLES.SUPERADMIN;
+  const isGlobal = [ROLES.SUPERADMIN, ROLES.TECHNICIEN].includes(user?.role);
   const { selectedSiteId, selectedDeptId } = useScope();
   const { siteIds, isRestrictedToSites } = useAuthScope();
   const [dateFilter, setDateFilter] = useState('');
+  const [dateDraft, setDateDraft] = useState('');
   const [resultatFilter, setResultatFilter] = useState('');
   const [methodeFilter, setMethodeFilter] = useState(defaultMethode);
   const [retardOnly, setRetardOnly] = useState(false);
+  const [viewMode, setViewMode] = useState('paired');
+  const [sortKey, setSortKey] = useState('date');
+  const [sortDir, setSortDir] = useState('desc');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [serverSkip, setServerSkip] = useState(0);
+  const serverLimit = 200;
   const [selected, setSelected] = useState(null);
+  const [selectedSession, setSelectedSession] = useState(null);
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [resetConfirmText, setResetConfirmText] = useState('');
   const [resetIncludePresences, setResetIncludePresences] = useState(true);
@@ -96,7 +112,8 @@ export default function PointagesScreen({ defaultMethode = '' }) {
 
   useEffect(() => {
     setPage(1);
-  }, [entrepriseId, selectedSiteId, selectedDeptId]);
+    setServerSkip(0);
+  }, [entrepriseId, selectedSiteId, selectedDeptId, dateFilter, resultatFilter]);
 
   const employes = useQuery({
     queryKey: ['employes-lookup', entrepriseId],
@@ -111,12 +128,14 @@ export default function PointagesScreen({ defaultMethode = '' }) {
   });
 
   const pointages = useQuery({
-    queryKey: ['pointages', entrepriseId, dateFilter, resultatFilter],
+    queryKey: ['pointages', entrepriseId, dateFilter, resultatFilter, serverSkip],
     queryFn: () =>
       pointagesApi.list({
         entreprise_id: entrepriseId || undefined,
         date: dateFilter.trim() || undefined,
         resultat: resultatFilter === 'rejets' ? undefined : resultatFilter || undefined,
+        limit: serverLimit,
+        skip: serverSkip,
         ...(employeeSelf ? { employe_id: employeeSelfId || '__none__' } : {}),
       }),
   });
@@ -215,9 +234,37 @@ export default function PointagesScreen({ defaultMethode = '' }) {
     },
   });
 
-  if (pointages.isLoading) return <Loading />;
+  if (
+    pointages.isLoading ||
+    (!employeeSelf && Boolean(defaultMethode) && (entreprises.isLoading || entreprises.isModulesLoading))
+  ) {
+    return <Loading />;
+  }
   if (pointages.error) {
     return <ErrorState message={pointages.error.message} onRetry={pointages.refetch} />;
+  }
+
+  if (!employeeSelf && defaultMethode && entList.length === 0) {
+    const modTitle = METHODE_LABELS[defaultMethode] || defaultMethode.toUpperCase();
+    return (
+      <View style={s.container}>
+        <Card>
+          <Text style={s.cardTitle}>Pointages {modTitle}</Text>
+          <Text style={s.muted}>
+            {isGlobal
+              ? `Aucune entreprise n'a encore activé le module ${modTitle}. Activez-le dans Administration > Équipements & Licences.`
+              : `Le module ${modTitle} n'est pas activé sur votre entreprise.`}
+          </Text>
+          {isGlobal && onNavigateAdmin && (
+            <Button
+              title="Ouvrir Équipements & Licences"
+              onPress={onNavigateAdmin}
+              style={{ marginTop: 12 }}
+            />
+          )}
+        </Card>
+      </View>
+    );
   }
 
   const empRecordMap = Object.fromEntries(
@@ -233,7 +280,14 @@ export default function PointagesScreen({ defaultMethode = '' }) {
     rawEnts.map((ent) => [String(ent.id), ent.nom])
   );
 
-  const allItems = (pointages.data?.items || []).filter((pt) =>
+  const rawItems = pointages.data?.items || [];
+  const totalServerPointages = Number(pointages.data?.total || rawItems.length);
+  const hasServerPagination = totalServerPointages > serverLimit || serverSkip > 0;
+  const serverRangeStart = rawItems.length > 0 ? serverSkip + 1 : 0;
+  const serverRangeEnd = serverSkip + rawItems.length;
+  const canPrevServerBatch = serverSkip > 0;
+  const canNextServerBatch = serverSkip + rawItems.length < totalServerPointages;
+  const allItems = rawItems.filter((pt) =>
     !employeeSelf || (employeeSelfId && String(pt.employe_id) === String(employeeSelfId))
   );
 
@@ -309,40 +363,87 @@ export default function PointagesScreen({ defaultMethode = '' }) {
     return true;
   });
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const sortedPaired = useMemo(() => {
+    const sessions = pairPointagesIntoSessions(filtered, {
+      getEmpName,
+      getEntName,
+    });
+    return sortPairedSessions(sessions, sortKey, sortDir);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtered, sortKey, sortDir]);
+
+  const activeTotalCount = viewMode === 'paired' ? sortedPaired.length : filtered.length;
+  const totalPages = Math.max(1, Math.ceil(activeTotalCount / pageSize));
   const safePage = Math.min(page, totalPages);
   const visible = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const visiblePaired = sortedPaired.slice((safePage - 1) * pageSize, safePage * pageSize);
 
-  const retardsCount = filtered.filter(isPtRetard).length;
+  const retardsCount = filtered.filter((pt) => isPtRetard(pt) || isPairedPtRetard(pt)).length;
+
+  const handleSortChange = (key) => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setSortKey(key);
+      setSortDir('desc');
+    }
+    setPage(1);
+  };
+
+  const buildHeaders = () =>
+    viewMode === 'paired'
+      ? ['Date', 'Employé', 'Entrée', 'Sortie', 'Durée', 'Site / Pointeuse', 'Statut']
+      : ['Date', 'Heure', 'Employé', 'Entreprise', 'Pointeuse', 'Type', 'Statut'];
 
   const buildRows = () =>
-    filtered.map((pt, i) => {
-      const { date, time } = formatDateTime(pt.date || pt.date_heure || pt.horodatage || pt.cree_le);
-      const isRetard = isPtRetard(pt);
-      const statut = isRetard
-        ? `Retard${pt.retard_minutes ? ` (${pt.retard_minutes} min)` : ''}`
-        : pt.resultat || 'Normal';
-      return [
-        date,
-        time,
-        getEmpName(pt, i + 1),
-        getEntName(pt),
-        pt.serial_pointeuse || pt.pointeuse_serial || '—',
-        (pt.type_pointage || pt.type) === 'sortie' ? 'Sortie' : 'Entrée',
-        statut,
-      ];
-    });
+    viewMode === 'paired'
+      ? sortedPaired.map((row) => {
+          const statut = row.rejected
+            ? row.resultat === 'inconnu'
+              ? 'Inconnu'
+              : 'Refusé'
+            : row.isRetard
+              ? `Retard${row.retardMinutes ? ` (${row.retardMinutes}m)` : ''}`
+              : row.entreePt && !row.sortiePt
+                ? 'En cours'
+                : 'Présent';
+          return [
+            row.dateKey,
+            row.empName,
+            row.entreeTime,
+            row.sortiePt ? row.sortieTime : '-',
+            row.durationLabel || '—',
+            row.siteNom && row.siteNom !== '—' ? row.siteNom : row.pointeuse,
+            statut,
+          ];
+        })
+      : filtered.map((pt, i) => {
+          const { date, time } = formatDateTime(pt.date || pt.date_heure || pt.horodatage || pt.cree_le);
+          const isRetard = isPtRetard(pt);
+          const statut = isRetard
+            ? `Retard${pt.retard_minutes ? ` (${pt.retard_minutes} min)` : ''}`
+            : pt.resultat || 'Normal';
+          return [
+            date,
+            time,
+            getEmpName(pt, i + 1),
+            getEntName(pt),
+            pt.serial_pointeuse || pt.pointeuse_serial || '—',
+            (pt.type_pointage || pt.type) === 'sortie' ? 'Sortie' : 'Entrée',
+            statut,
+          ];
+        });
 
   return (
     <View style={s.container}>
       <View style={s.exportRow}>
         <TouchableOpacity
-          style={[s.exportBtn, filtered.length === 0 && { opacity: 0.5 }]}
-          disabled={filtered.length === 0}
+          style={[s.exportBtn, activeTotalCount === 0 && { opacity: 0.5 }]}
+          disabled={activeTotalCount === 0}
           onPress={() =>
             exportToCSV(
               `pointages_${dateFilter || 'tous'}.csv`,
-              ['Date', 'Heure', 'Employé', 'Entreprise', 'Pointeuse', 'Type', 'Statut'],
+              buildHeaders(),
               buildRows()
             )
           }
@@ -351,14 +452,14 @@ export default function PointagesScreen({ defaultMethode = '' }) {
           <Text style={s.exportText}>CSV</Text>
         </TouchableOpacity>
         <TouchableOpacity
-          style={[s.exportBtn, filtered.length === 0 && { opacity: 0.5 }]}
-          disabled={filtered.length === 0}
+          style={[s.exportBtn, activeTotalCount === 0 && { opacity: 0.5 }]}
+          disabled={activeTotalCount === 0}
           onPress={() =>
             exportToPDF({
               title: 'Historique des Pointages',
-              subtitle: `Généré le ${new Date().toLocaleString('fr-FR')} — ${filtered.length} enregistrement(s)`,
+              subtitle: `Généré le ${new Date().toLocaleString('fr-FR')} — ${activeTotalCount} enregistrement(s)`,
               filename: `pointages_${dateFilter || 'tous'}.pdf`,
-              headers: ['Date', 'Heure', 'Employé', 'Entreprise', 'Pointeuse', 'Type', 'Statut'],
+              headers: buildHeaders(),
               rows: buildRows(),
             })
           }
@@ -367,19 +468,19 @@ export default function PointagesScreen({ defaultMethode = '' }) {
           <Text style={s.exportText}>PDF</Text>
         </TouchableOpacity>
         <TouchableOpacity
-          style={[s.exportBtn, filtered.length === 0 && { opacity: 0.5 }]}
-          disabled={filtered.length === 0}
+          style={[s.exportBtn, activeTotalCount === 0 && { opacity: 0.5 }]}
+          disabled={activeTotalCount === 0}
           onPress={() =>
             printTableDocument({
               title: 'Historique des Pointages',
-              subtitle: `Généré le ${new Date().toLocaleString('fr-FR')} — ${filtered.length} enregistrement(s)`,
-              headers: ['Date', 'Heure', 'Employé', 'Entreprise', 'Pointeuse', 'Type', 'Statut'],
+              subtitle: `Généré le ${new Date().toLocaleString('fr-FR')} — ${activeTotalCount} enregistrement(s)`,
+              headers: buildHeaders(),
               rows: buildRows(),
             })
           }
         >
           <Ionicons name="print-outline" size={16} color={colors.primary} />
-          <Text style={s.exportText}>Imprimer</Text>
+          <Text style={s.exportText}>{t('common.print')}</Text>
         </TouchableOpacity>
         {isSuperAdmin && !!entrepriseId && (
           <TouchableOpacity
@@ -394,32 +495,56 @@ export default function PointagesScreen({ defaultMethode = '' }) {
             }}
           >
             <Ionicons name="refresh-outline" size={16} color={colors.danger} />
-            <Text style={[s.exportText, { color: colors.dangerText }]}>Réinitialiser (Tests)</Text>
+            <Text style={[s.exportText, { color: colors.dangerText }]}>{t('pointages.resetTestBtn')}</Text>
           </TouchableOpacity>
         )}
       </View>
 
       <TextInput
         style={s.input}
-        placeholder="Rechercher un employé, une pointeuse..."
+        placeholder={t('pointages.searchPlaceholder')}
         placeholderTextColor={colors.textMuted}
         value={search}
-        onChangeText={(t) => {
-          setSearch(t);
+        onChangeText={(txt) => {
+          setSearch(txt);
           setPage(1);
         }}
       />
 
-      <TextInput
-        style={s.input}
-        placeholder="Filtrer par date (AAAA-MM-JJ)"
-        placeholderTextColor={colors.textMuted}
-        value={dateFilter}
-        onChangeText={(t) => {
-          setDateFilter(t);
-          setPage(1);
-        }}
-      />
+      <View style={s.dateFilterRow}>
+        <TextInput
+          style={[s.input, { flex: 1, marginBottom: 0 }]}
+          placeholder="Date (AAAA-MM-JJ)"
+          placeholderTextColor={colors.textMuted}
+          value={dateDraft}
+          onChangeText={setDateDraft}
+          onSubmitEditing={() => {
+            setDateFilter(dateDraft.trim());
+            setPage(1);
+          }}
+        />
+        <TouchableOpacity
+          style={s.filterBtn}
+          onPress={() => {
+            setDateFilter(dateDraft.trim());
+            setPage(1);
+          }}
+        >
+          <Text style={s.filterBtnText}>Filtrer</Text>
+        </TouchableOpacity>
+        {Boolean(dateFilter || dateDraft) && (
+          <TouchableOpacity
+            style={s.clearDateBtn}
+            onPress={() => {
+              setDateDraft('');
+              setDateFilter('');
+              setPage(1);
+            }}
+          >
+            <Ionicons name="close-outline" size={18} color={colors.textMuted} />
+          </TouchableOpacity>
+        )}
+      </View>
 
       <ModuleScopeBar
         entreprises={entList}
@@ -431,10 +556,10 @@ export default function PointagesScreen({ defaultMethode = '' }) {
       {!defaultMethode && (
         <View style={s.resRow}>
           {[
-            ['', 'Toutes'],
-            ['biometrie', 'Biométrie'],
-            ['qrcode', 'QR Code'],
-            ['rfid', 'RFID'],
+            ['', t('pointages.allMethods')],
+            ['biometrie', t('pointages.biometrie')],
+            ['qrcode', t('pointages.qrcode')],
+            ['rfid', t('pointages.rfid')],
           ].map(([k, lbl]) => (
             <TouchableOpacity
               key={k || 'all-m'}
@@ -452,11 +577,11 @@ export default function PointagesScreen({ defaultMethode = '' }) {
 
       <View style={s.resRow}>
         {[
-          ['', 'Tous'],
-          ['accepte', 'Acceptés'],
-          ['rejets', 'Rejets & Inconnus'],
-          ['refuse', 'Refusés'],
-          ['inconnu', 'Inconnus'],
+          ['', t('pointages.all')],
+          ['accepte', t('pointages.accepted')],
+          ['rejets', t('pointages.rejectionsAndUnknown')],
+          ['refuse', t('pointages.refused')],
+          ['inconnu', t('pointages.unknown')],
         ].map(([k, lbl]) => (
           <TouchableOpacity
             key={k || 'all'}
@@ -478,75 +603,107 @@ export default function PointagesScreen({ defaultMethode = '' }) {
       </View>
 
       <View style={s.subRow}>
-        <TouchableOpacity
-          style={[s.chip, retardOnly && { backgroundColor: colors.warning, borderColor: colors.warning }]}
-          onPress={() => {
-            setRetardOnly((v) => !v);
-            setPage(1);
-          }}
-        >
-          <Text style={[s.chipText, retardOnly && { color: '#fff' }]}>
-            Retards uniquement ({retardsCount})
-          </Text>
-        </TouchableOpacity>
-        <Text style={s.muted}>{filtered.length} pointage(s)</Text>
+        <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          <TouchableOpacity
+            style={[s.chip, retardOnly && { backgroundColor: colors.warning, borderColor: colors.warning }]}
+            onPress={() => {
+              setRetardOnly((v) => !v);
+              setPage(1);
+            }}
+          >
+            <Text style={[s.chipText, retardOnly && { color: '#fff' }]}>
+              {t('pointages.lateOnly')} ({retardsCount})
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[s.chip, viewMode === 'paired' && { backgroundColor: colors.teal, borderColor: colors.teal }]}
+            onPress={() => {
+              setViewMode('paired');
+              setPage(1);
+            }}
+          >
+            <Text style={[s.chipText, viewMode === 'paired' && { color: '#fff' }]}>
+              Entrée / Sortie
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[s.chip, viewMode === 'raw' && { backgroundColor: colors.primary, borderColor: colors.primary }]}
+            onPress={() => {
+              setViewMode('raw');
+              setPage(1);
+            }}
+          >
+            <Text style={[s.chipText, viewMode === 'raw' && { color: '#fff' }]}>
+              Flux brut
+            </Text>
+          </TouchableOpacity>
+        </View>
+        <Text style={s.muted}>{activeTotalCount}</Text>
       </View>
 
-      <FlatList
-        data={visible}
-        keyExtractor={(item, idx) => String(item.id || idx)}
-        contentContainerStyle={{ paddingBottom: 32 }}
-        keyboardShouldPersistTaps="handled"
-        refreshControl={
-          <RefreshControl refreshing={pointages.isRefetching} onRefresh={pointages.refetch} />
-        }
-        ListEmptyComponent={<EmptyState message="Aucun pointage trouvé" />}
-        renderItem={({ item: pt, index }) => {
-          const { date, time } = formatDateTime(pt.date || pt.date_heure || pt.horodatage || pt.cree_le);
-          const empName = getEmpName(pt, index + 1);
-          const entName = getEntName(pt);
-          const serial = pt.serial_pointeuse || pt.pointeuse_serial || pt.pointeuse_nom;
-          const isRetard = isPtRetard(pt);
-          const isSortie = (pt.type_pointage || pt.type) === 'sortie';
-          const resTone =
-            pt.resultat === 'refuse' || pt.resultat === 'inconnu' ? 'danger' : isSortie ? 'neutral' : 'success';
-
-          return (
-            <TouchableOpacity onPress={() => setSelected(pt)}>
-              <Card>
-                <View style={s.cardRow}>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={s.cardTitle}>{empName}</Text>
-                    <Text style={s.muted}>
-                      {date} à {time}
-                    </Text>
-                    <Text style={s.smallMuted}>
-                      {[
-                        METHODE_LABELS[String(pt.methode || 'biometrie').toLowerCase()] || pt.methode || 'Biométrie',
-                        entName !== '—' ? entName : null,
-                        serial,
-                      ]
-                        .filter(Boolean)
-                        .join(' • ')}
-                    </Text>
-                  </View>
-                  <View style={{ alignItems: 'flex-end', gap: 4, flexShrink: 0, marginLeft: 8 }}>
-                    <Badge
-                      label={pt.resultat === 'inconnu' ? 'Inconnu' : pt.resultat === 'refuse' ? 'Refusé' : isSortie ? 'Sortie' : 'Entrée'}
-                      tone={resTone}
-                    />
-                    <Badge
-                      label={isRetard ? `Retard${pt.retard_minutes ? ` ${pt.retard_minutes}m` : ''}` : 'Normal'}
-                      tone={isRetard ? 'warning' : 'neutral'}
-                    />
-                  </View>
-                </View>
-              </Card>
+      {hasServerPagination && (
+        <View
+          style={{
+            backgroundColor: colors.accentSurface,
+            borderColor: colors.border,
+            borderWidth: 1,
+            borderRadius: radius.sm,
+            paddingHorizontal: 10,
+            paddingVertical: 7,
+            marginBottom: 8,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+          }}
+        >
+          <Text style={{ fontSize: 12, color: colors.text, fontWeight: '600' }}>
+            {serverRangeStart}–{serverRangeEnd} / {totalServerPointages}
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <TouchableOpacity
+              disabled={!canPrevServerBatch || pointages.isFetching}
+              onPress={() => {
+                setServerSkip((prev) => Math.max(0, prev - serverLimit));
+                setPage(1);
+              }}
+              style={[s.pageBtn, (!canPrevServerBatch || pointages.isFetching) && { opacity: 0.4 }]}
+            >
+              <Text style={s.chipText}>{t('pointages.batchPrev')}</Text>
             </TouchableOpacity>
-          );
-        }}
-        ListFooterComponent={
-          totalPages > 1 ? (
+            <TouchableOpacity
+              disabled={!canNextServerBatch || pointages.isFetching}
+              onPress={() => {
+                setServerSkip((prev) => prev + serverLimit);
+                setPage(1);
+              }}
+              style={[s.pageBtn, (!canNextServerBatch || pointages.isFetching) && { opacity: 0.4 }]}
+            >
+              <Text style={s.chipText}>{t('pointages.batchNext')}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
+      {viewMode === 'paired' ? (
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{ paddingBottom: 32 }}
+          refreshControl={
+            <RefreshControl refreshing={pointages.isRefetching} onRefresh={pointages.refetch} />
+          }
+        >
+          <PairedPointagesTable
+            sessions={visiblePaired}
+            showEmployee={!employeeSelf}
+            sortKey={sortKey}
+            sortDir={sortDir}
+            onSortChange={handleSortChange}
+            onSelectSession={setSelectedSession}
+            emptyMessage={t('pointages.noScans')}
+          />
+          {totalPages > 1 && (
             <View style={s.pager}>
               <TouchableOpacity
                 disabled={safePage <= 1}
@@ -566,9 +723,127 @@ export default function PointagesScreen({ defaultMethode = '' }) {
                 <Text style={s.chipText}>Suivant →</Text>
               </TouchableOpacity>
             </View>
-          ) : null
-        }
-      />
+          )}
+        </ScrollView>
+      ) : (
+        <FlatList
+          data={visible}
+          keyExtractor={(item, idx) => String(item.id || idx)}
+          contentContainerStyle={{ paddingBottom: 32 }}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl refreshing={pointages.isRefetching} onRefresh={pointages.refetch} />
+          }
+          ListEmptyComponent={<EmptyState message={t('pointages.noScans')} />}
+          renderItem={({ item: pt, index }) => {
+            const { date, time } = formatDateTime(pt.date || pt.date_heure || pt.horodatage || pt.cree_le);
+            const empName = getEmpName(pt, index + 1);
+            const entName = getEntName(pt);
+            const serial = pt.serial_pointeuse || pt.pointeuse_serial || pt.pointeuse_nom;
+            const isRetard = isPtRetard(pt);
+            const isSortie = (pt.type_pointage || pt.type) === 'sortie';
+            const resTone =
+              pt.resultat === 'refuse' || pt.resultat === 'inconnu' ? 'danger' : isSortie ? 'neutral' : 'success';
+
+            return (
+              <TouchableOpacity onPress={() => setSelected(pt)}>
+                <Card>
+                  <View style={s.cardRow}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={s.cardTitle}>{empName}</Text>
+                      <Text style={s.muted}>
+                        {date} à {time}
+                      </Text>
+                      <Text style={s.smallMuted}>
+                        {[
+                          METHODE_LABELS[String(pt.methode || 'biometrie').toLowerCase()] || pt.methode || 'Biométrie',
+                          entName !== '—' ? entName : null,
+                          serial,
+                        ]
+                          .filter(Boolean)
+                          .join(' • ')}
+                      </Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end', gap: 4, flexShrink: 0, marginLeft: 8 }}>
+                      <Badge
+                        label={pt.resultat === 'inconnu' ? 'Inconnu' : pt.resultat === 'refuse' ? 'Refusé' : isSortie ? 'Sortie' : 'Entrée'}
+                        tone={resTone}
+                      />
+                      <Badge
+                        label={isRetard ? `Retard${pt.retard_minutes ? ` ${pt.retard_minutes}m` : ''}` : 'Normal'}
+                        tone={isRetard ? 'warning' : 'neutral'}
+                      />
+                    </View>
+                  </View>
+                </Card>
+              </TouchableOpacity>
+            );
+          }}
+          ListFooterComponent={
+            totalPages > 1 ? (
+              <View style={s.pager}>
+                <TouchableOpacity
+                  disabled={safePage <= 1}
+                  onPress={() => setPage((p) => Math.max(1, p - 1))}
+                  style={[s.pageBtn, safePage <= 1 && { opacity: 0.4 }]}
+                >
+                  <Text style={s.chipText}>← Précédent</Text>
+                </TouchableOpacity>
+                <Text style={s.muted}>
+                  Page {safePage} / {totalPages}
+                </Text>
+                <TouchableOpacity
+                  disabled={safePage >= totalPages}
+                  onPress={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  style={[s.pageBtn, safePage >= totalPages && { opacity: 0.4 }]}
+                >
+                  <Text style={s.chipText}>Suivant →</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null
+          }
+        />
+      )}
+
+      <Modal visible={!!selectedSession} animationType="slide" transparent onRequestClose={() => setSelectedSession(null)}>
+        <View style={s.modalBackdrop}>
+          <View style={s.modalSheet}>
+            {selectedSession && (
+              <>
+                <Text style={s.modalTitle}>Détail présence</Text>
+                <Text style={s.detailLine}>Date : {selectedSession.dateKey}</Text>
+                <Text style={s.detailLine}>Employé : {selectedSession.empName}</Text>
+                <Text style={s.detailLine}>Entrée : {selectedSession.entreeTime}</Text>
+                <Text style={s.detailLine}>
+                  Sortie : {selectedSession.sortiePt ? selectedSession.sortieTime : 'En attente de sortie'}
+                </Text>
+                {!!selectedSession.durationLabel && (
+                  <Text style={s.detailLine}>Durée : {selectedSession.durationLabel}</Text>
+                )}
+                {selectedSession.totalPassagesDay > 1 && (
+                  <Text style={s.detailLine}>
+                    Passage : #{selectedSession.passageIndex} / {selectedSession.totalPassagesDay}
+                  </Text>
+                )}
+                <Text style={s.detailLine}>
+                  Statut :{' '}
+                  {selectedSession.rejected
+                    ? selectedSession.resultat === 'inconnu'
+                      ? 'Inconnu'
+                      : 'Refusé'
+                    : selectedSession.isRetard
+                      ? `En retard${selectedSession.retardMinutes ? ` (${selectedSession.retardMinutes} min)` : ''}`
+                      : selectedSession.sortiePt
+                        ? 'Présent'
+                        : 'En cours'}
+                </Text>
+                <Text style={s.detailLine}>Site / Pointeuse : {selectedSession.siteNom !== '—' ? selectedSession.siteNom : selectedSession.pointeuse}</Text>
+                <Button title="Fermer" onPress={() => setSelectedSession(null)} style={{ marginTop: 16 }} />
+              </>
+            )}
+          </View>
+        </View>
+      </Modal>
 
       <Modal visible={!!selected} animationType="slide" transparent onRequestClose={() => setSelected(null)}>
         <View style={s.modalBackdrop}>
@@ -812,6 +1087,32 @@ const makeSForTheme = () => StyleSheet.create({
     padding: 10,
     marginBottom: 8,
   },
+  dateFilterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 8,
+  },
+  filterBtn: {
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+  },
+  filterBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  clearDateBtn: {
+    padding: 8,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+  },
   horizList: { marginBottom: 8, flexGrow: 0 },
   resRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 },
   chip: {
@@ -870,4 +1171,3 @@ const makeSForTheme = () => StyleSheet.create({
   },
   safeNoticeText: { fontSize: 12, color: colors.successText, lineHeight: 17, fontWeight: '600' },
 });
-let s = makeSForTheme();

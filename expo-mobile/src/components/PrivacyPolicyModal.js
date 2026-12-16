@@ -34,7 +34,7 @@ const PRIVACY_SECTIONS = [
 ];
 
 export default function PrivacyPolicyModal({ visible, onClose }) {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
@@ -99,4 +99,3 @@ const makeSForTheme = () =>
     secTitle: { fontSize: 13.5, fontWeight: '700', color: colors.text },
     secBody: { fontSize: 12.5, color: colors.textMuted, marginTop: 4, lineHeight: 18 },
   });
-let s = makeSForTheme();

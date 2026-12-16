@@ -54,7 +54,7 @@ function formatDateTime(raw) {
 }
 
 export default function NotificationsScreen() {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
 
   const { user } = useAuth();
   const { siteIds, isRestrictedToSites } = useAuthScope();
@@ -629,4 +629,3 @@ const makeSForTheme = () => StyleSheet.create({
     fontWeight: '700',
   },
 });
-let s = makeSForTheme();

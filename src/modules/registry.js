@@ -58,7 +58,9 @@ export const METHODE_LABELS = {
 export function normalizeModuleCode(item) {
   if (!item) return null;
   if (typeof item === 'object') {
-    if (item.active === false || item.actif === false || item.enabled === false) return null;
+    if ('active' in item && !item.active) return null;
+    if ('actif' in item && !item.actif) return null;
+    if ('enabled' in item && !item.enabled) return null;
     item = item.code || item.module || item.nom || item.name;
   }
   const s = String(item || '')

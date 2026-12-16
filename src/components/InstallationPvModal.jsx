@@ -21,6 +21,7 @@ import Badge from './ui/Badge';
 import {
   CHECKLIST_VERSION,
   INSTALLATION_CHECKLIST_ITEMS,
+  fetchInstallationCriteria,
   fetchInstallationPvs,
   saveInstallationPv,
   syncPendingComplianceRecords,
@@ -61,6 +62,17 @@ export default function InstallationPvModal({
 
   const entreprisesQuery = useEntreprises();
   const entreprises = useMemo(() => entreprisesQuery.data || [], [entreprisesQuery.data]);
+
+  const criteriaQuery = useQuery({
+    queryKey: ['installation-criteres'],
+    queryFn: fetchInstallationCriteria,
+    enabled: Boolean(visible && canAccess),
+    retry: false,
+  });
+  const checklistItems = useMemo(
+    () => (Array.isArray(criteriaQuery.data) && criteriaQuery.data.length > 0 ? criteriaQuery.data : INSTALLATION_CHECKLIST_ITEMS),
+    [criteriaQuery.data]
+  );
 
   const sitesQuery = useQuery({
     queryKey: ['pv-sites', entId],
@@ -108,15 +120,15 @@ export default function InstallationPvModal({
 
   const selectedEnt = entreprises.find((e) => String(e.id) === String(entId));
   const selectedSite = sites.find((s) => String(s.id) === String(siteId));
-  const checkedCount = INSTALLATION_CHECKLIST_ITEMS.filter((i) => Boolean(checklist[i.id])).length;
-  const requiredMissing = INSTALLATION_CHECKLIST_ITEMS.some((i) => i.required && !checklist[i.id]);
+  const checkedCount = checklistItems.filter((i) => Boolean(checklist[i.id])).length;
+  const requiredMissing = checklistItems.some((i) => i.required && !checklist[i.id]);
 
   const toggleItem = (id) => {
     setChecklist((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
   const checkAll = () => {
-    setChecklist(Object.fromEntries(INSTALLATION_CHECKLIST_ITEMS.map((i) => [i.id, true])));
+    setChecklist(Object.fromEntries(checklistItems.map((i) => [i.id, true])));
   };
 
   const handleSave = async (e) => {
@@ -276,7 +288,7 @@ export default function InstallationPvModal({
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {pvList.map((pv) => {
-                  const okCount = INSTALLATION_CHECKLIST_ITEMS.filter((i) => Boolean(pv.checklist?.[i.id])).length;
+                  const okCount = checklistItems.filter((i) => Boolean(pv.checklist?.[i.id])).length;
                   return (
                     <div
                       key={pv.id}
@@ -309,8 +321,8 @@ export default function InstallationPvModal({
                         </div>
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
                           <Badge
-                            label={`${okCount}/${INSTALLATION_CHECKLIST_ITEMS.length} validés`}
-                            tone={okCount === INSTALLATION_CHECKLIST_ITEMS.length ? 'success' : 'info'}
+                            label={`${okCount}/${checklistItems.length} validés`}
+                            tone={okCount === checklistItems.length ? 'success' : 'info'}
                           />
                           <Badge
                             label={pv.synced === false ? 'Synchro en attente' : 'Synchronisé'}
@@ -401,7 +413,7 @@ export default function InstallationPvModal({
                 {lastSavedPv.entreprise_nom} • {lastSavedPv.site_nom}
               </div>
               <div style={{ fontSize: 12.5, color: colors.textMuted, marginTop: 4 }}>
-                Signé par <strong>{lastSavedPv.client_nom}</strong> ({checkedCount}/{INSTALLATION_CHECKLIST_ITEMS.length} points validés)
+                Signé par <strong>{lastSavedPv.client_nom}</strong> ({checkedCount}/{checklistItems.length} points validés)
               </div>
               {lastSavedPv.integrity_hash && (
                 <div style={{ fontSize: 11, color: colors.textMuted, marginTop: 4, fontFamily: 'monospace' }}>
@@ -446,7 +458,7 @@ export default function InstallationPvModal({
                   setSigState({ hasSignature: false, dataUrl: '' });
                   setClientNom('');
                   setCommentaires('');
-                  setChecklist(Object.fromEntries(INSTALLATION_CHECKLIST_ITEMS.map((i) => [i.id, false])));
+                  setChecklist(Object.fromEntries(checklistItems.map((i) => [i.id, false])));
                   setFeedback(null);
                 }}
                 className="btn"
@@ -523,7 +535,7 @@ export default function InstallationPvModal({
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
               <span style={{ fontSize: 13, fontWeight: 700, color: colors.text }}>
-                Cases de vérification client ({checkedCount}/{INSTALLATION_CHECKLIST_ITEMS.length})
+                Cases de vérification client ({checkedCount}/{checklistItems.length})
               </span>
               <button
                 type="button"
@@ -548,7 +560,7 @@ export default function InstallationPvModal({
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 7, marginBottom: 14 }}>
-              {INSTALLATION_CHECKLIST_ITEMS.map((item) => {
+              {checklistItems.map((item) => {
                 const checked = Boolean(checklist[item.id]);
                 return (
                   <button

@@ -61,9 +61,6 @@ import {
 import {
   getLocalPayrollMap,
   saveEmployeeLocalPayroll,
-  getLocalTasks,
-  addLocalTask,
-  deleteLocalTask,
   getLocalHoraireScopeMap,
   saveHoraireLocalScope,
   enrichHorairesWithLocalScope,
@@ -73,6 +70,7 @@ import {
   pickAndParseSpreadsheet,
   parseSpreadsheetText,
   downloadEmployeeTemplateXlsx,
+  MAX_IMPORT_ROWS,
 } from '../../../utils/spreadsheetImport';
 import { useThemeStyles } from '../../../theme/useThemeStyles';
 
@@ -147,12 +145,13 @@ function findMatchingHoraire(list = [], siteId, deptId, deptNom = '') {
   return { horaire: null, reason: '' };
 }
 
-export default function EmployesScreen({ sectionMode = 'all' }) {
-  s = useThemeStyles(makeSForTheme);
+export default function EmployesScreen({ sectionMode = 'all', onNavigateAdmin }) {
+  const s = useThemeStyles(makeSForTheme);
 
   const qc = useQueryClient();
   const authCtx = useAuth();
   const { user } = authCtx;
+  const isGlobal = [ROLES.SUPERADMIN, ROLES.TECHNICIEN].includes(user?.role);
   const { siteIds, isRestrictedToSites } = useAuthScope();
   const allowedSiteSet = useMemo(
     () => (isRestrictedToSites && Array.isArray(siteIds) ? new Set(siteIds.map(String)) : null),
@@ -247,7 +246,6 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
 
   const [localPayrollMap, setLocalPayrollMap] = useState({});
   const [localHoraireScopeMap, setLocalHoraireScopeMap] = useState({});
-  const [tasksList, setTasksList] = useState([]);
   const [taskEmp, setTaskEmp] = useState(null);
   const [taskTitre, setTaskTitre] = useState('');
   const [taskQuantite, setTaskQuantite] = useState('1');
@@ -294,13 +292,11 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
     let mounted = true;
     Promise.all([
       getLocalPayrollMap(),
-      getLocalTasks(),
       getLocalHoraireScopeMap(),
       getSavedEmployeeCredentials(),
-    ]).then(([map, tasks, horaireScope, credsMap]) => {
+    ]).then(([map, horaireScope, credsMap]) => {
       if (!mounted) return;
       setLocalPayrollMap(map || {});
-      setTasksList(tasks || []);
       setLocalHoraireScopeMap(horaireScope || {});
       setSavedCredsMap(credsMap || {});
     });
@@ -308,6 +304,47 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
       mounted = false;
     };
   }, []);
+
+  const serverTasksQuery = useQuery({
+    queryKey: ['emp-tasks', filterEntrepriseId],
+    queryFn: () => employesApi.listTasks({ entreprise_id: filterEntrepriseId || undefined }),
+    enabled: canReadEmployes && !isBioEnroll,
+    retry: false,
+  });
+  const tasksList = useMemo(() => serverTasksQuery.data || [], [serverTasksQuery.data]);
+
+  const taskEmpDetailQuery = useQuery({
+    queryKey: ['emp-tasks-detail', taskEmp?.id],
+    queryFn: () => employesApi.listEmployeeTasks(taskEmp.id),
+    enabled: Boolean(taskEmp?.id),
+    retry: false,
+  });
+
+  const createTaskMutation = useMutation({
+    mutationFn: ({ employeId, payload }) => employesApi.createTask(employeId, payload),
+    onSuccess: () => {
+      setTaskTitre('');
+      setTaskQuantite('1');
+      qc.invalidateQueries({ queryKey: ['emp-tasks'] });
+      qc.invalidateQueries({ queryKey: ['emp-tasks-detail', taskEmp?.id] });
+      qc.invalidateQueries({ queryKey: ['rapports-tasks'] });
+    },
+    onError: (e) => {
+      Alert.alert('Erreur', e.message || 'Impossible d’enregistrer la tâche');
+    },
+  });
+
+  const deleteTaskMutation = useMutation({
+    mutationFn: ({ employeId, taskId }) => employesApi.deleteTask(employeId, taskId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['emp-tasks'] });
+      qc.invalidateQueries({ queryKey: ['emp-tasks-detail', taskEmp?.id] });
+      qc.invalidateQueries({ queryKey: ['rapports-tasks'] });
+    },
+    onError: (e) => {
+      Alert.alert('Erreur', e.message || 'Impossible de supprimer la tâche');
+    },
+  });
 
   const sitesForForm = useQuery({
     queryKey: ['emp-form-sites', entrepriseId],
@@ -346,6 +383,7 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
       employesApi.list({
         entreprise_id: filterEntrepriseId || undefined,
         statut: hrFilter === 'archived' ? 'tous' : undefined,
+        limit: 500,
       }),
     enabled: canReadEmployes,
   });
@@ -582,7 +620,7 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
     setAutoMatchedHoraireId('');
     setAutoMatchKind('');
     const localPay = localPayrollMap[String(emp.id)] || null;
-    setModeRemun(emp.mode_remuneration || localPay?.mode_remuneration || '');
+    setModeRemun(emp.type_remuneration || emp.mode_remuneration || localPay?.type_remuneration || localPay?.mode_remuneration || '');
     const initSal = emp.salaire_base ?? localPay?.salaire_base ?? '';
     setSalaireBase(initSal ? String(initSal) : '');
     const initPen = emp.taux_penalite_retard ?? localPay?.taux_penalite_retard ?? '';
@@ -1203,11 +1241,12 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
       setImportErr('Veuillez choisir une entreprise cible');
       return;
     }
-    const validRows = importRows.filter((r) => String(r.nom || '').trim());
-    if (validRows.length === 0) {
+    const allValidRows = importRows.filter((r) => String(r.nom || '').trim());
+    if (allValidRows.length === 0) {
       setImportErr('Aucune ligne valide avec un Nom trouvé');
       return;
     }
+    const validRows = allValidRows.slice(0, MAX_IMPORT_ROWS);
     const targetEnt = entById[String(importEntId)];
     const sitesList = (sitesForImport.data || []).filter(
       (st) => !allowedSiteSet || allowedSiteSet.has(String(st.id))
@@ -1219,10 +1258,17 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
     ).filter((h) => !allowedSiteSet || !h.site_id || allowedSiteSet.has(String(h.site_id)));
     const rhDefaults = await getEnterpriseRhSettings(importEntId, targetEnt);
     const runningEmployees = [...(employes.data || [])];
+    const existingMatricules = new Set(
+      runningEmployees.map((e) => String(e.matricule || '').trim().toLowerCase()).filter(Boolean)
+    );
+    const existingEmails = new Set(
+      runningEmployees.map((e) => String(e.email || '').trim().toLowerCase()).filter(Boolean)
+    );
 
     setImportBusy(true);
     setImportErr('');
     let createdCount = 0;
+    let skippedCount = 0;
     let errCount = 0;
     const errors = [];
 
@@ -1230,6 +1276,13 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
     for (let i = 0; i < validRows.length; i += 1) {
       const row = validRows[i];
       setImportStatusMsg(`Import ${i + 1} / ${validRows.length}...`);
+
+      const rawMatNorm = String(row.matricule || '').trim().toLowerCase();
+      const rawEmailNorm = String(row.email || '').trim().toLowerCase();
+      if ((rawMatNorm && existingMatricules.has(rawMatNorm)) || (rawEmailNorm && existingEmails.has(rawEmailNorm))) {
+        skippedCount += 1;
+        continue;
+      }
 
       const siteMatch = row.site
         ? sitesList.find(
@@ -1282,6 +1335,7 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
       const payrollFields = hasPay
         ? {
             mode_remuneration: row.mode_remuneration,
+            type_remuneration: row.mode_remuneration,
             salaire_base: payVal,
             devise: rhDefaults.devise || 'FCFA',
           }
@@ -1306,6 +1360,8 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
       try {
         const saved = await employesApi.create(payload);
         const targetId = saved?.id;
+        if (matriculeVal) existingMatricules.add(matriculeVal.toLowerCase());
+        if (rawEmailNorm) existingEmails.add(rawEmailNorm);
         if (saved?.user?.email && saved?.account_password) {
           importedCredentials.push({
             employeId: targetId || null,
@@ -1322,6 +1378,7 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
         if (targetId && hasPay) {
           await saveEmployeeLocalPayroll(targetId, {
             mode_remuneration: row.mode_remuneration,
+            type_remuneration: row.mode_remuneration,
             salaire_base: payVal,
             taux_penalite_retard: 0,
             devise: rhDefaults.devise || 'FCFA',
@@ -1357,21 +1414,22 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
       });
     }
 
+    const skippedMsg = skippedCount > 0 ? `, ${skippedCount} doublon(s) ignoré(s)` : '';
     if (errCount === 0) {
       setImportModalOpen(false);
       notify({
         nature: 'employe',
         tone: 'success',
         title: 'Import Excel / CSV terminé',
-        message: `${createdCount} employé(s) importé(s) avec succès`,
+        message: `${createdCount} employé(s) importé(s)${skippedMsg}`,
       });
     } else {
-      setImportErr(`${createdCount} importé(s), ${errCount} erreur(s) :\n${errors.slice(0, 4).join('\n')}`);
+      setImportErr(`${createdCount} importé(s)${skippedMsg}, ${errCount} erreur(s) :\n${errors.slice(0, 4).join('\n')}`);
       notify({
         nature: 'employe',
         tone: 'warning',
         title: 'Import partiel',
-        message: `${createdCount} importé(s) • ${errCount} erreur(s)`,
+        message: `${createdCount} importé(s)${skippedMsg} • ${errCount} erreur(s)`,
       });
     }
   };
@@ -1401,7 +1459,7 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
 
   const availablePointeuses = (pointeuses.data || []).filter(
     (p) =>
-      (normalizeModuleCode(p.type_appareil || 'biometrie') || 'biometrie') === 'biometrie' &&
+      (normalizeModuleCode(p.device_type || p.type_appareil || 'biometrie') || 'biometrie') === 'biometrie' &&
       (!enrolEmp?.entreprise_id || String(p.entreprise_id) === String(enrolEmp.entreprise_id)) &&
       (!allowedSiteSet || (p.site_id != null && allowedSiteSet.has(String(p.site_id))))
   );
@@ -1435,6 +1493,32 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
       return next.sort((a, b) => Number(a) - Number(b));
     });
   };
+
+  if (isBioEnroll && (entreprises.isLoading || entreprises.isModulesLoading)) {
+    return <Loading />;
+  }
+
+  if (isBioEnroll && entList.length === 0) {
+    return (
+      <View style={s.container}>
+        <Card>
+          <Text style={s.title}>Enrôlement Biométrique</Text>
+          <Text style={s.muted}>
+            {isGlobal
+              ? "Aucune entreprise n'a encore activé le module Biométrie. Activez-le dans Administration > Équipements & Licences."
+              : "Le module Biométrie n'est pas activé sur votre entreprise."}
+          </Text>
+          {isGlobal && onNavigateAdmin && (
+            <Button
+              title="Ouvrir Équipements & Licences"
+              onPress={onNavigateAdmin}
+              style={{ marginTop: 12 }}
+            />
+          )}
+        </Card>
+      </View>
+    );
+  }
 
   return (
     <View style={s.container}>
@@ -1715,6 +1799,24 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
           ) : employes.error ? (
             <ErrorState message={employes.error.message} onRetry={employes.refetch} />
           ) : (
+            <>
+              {(employes.data || []).length >= 500 && (
+                <View
+                  style={{
+                    backgroundColor: colors.warningSoft,
+                    borderColor: colors.warningBorder,
+                    borderWidth: 1,
+                    borderRadius: radius.sm,
+                    paddingHorizontal: 10,
+                    paddingVertical: 7,
+                    marginBottom: 8,
+                  }}
+                >
+                  <Text style={{ fontSize: 12, color: colors.warningText, fontWeight: '600' }}>
+                    Liste limitée aux 500 premiers employés. Filtrez par entreprise ou recherche pour cibler un dossier précis.
+                  </Text>
+                </View>
+              )}
             <FlatList
               data={filteredEmployes}
               keyExtractor={(e) => String(e.id)}
@@ -1851,6 +1953,7 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                 );
               }}
             />
+            </>
           )}
         </>
       )}
@@ -2523,11 +2626,14 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                       const resolvedMatricule = matricule.trim() || (!editingEmp ? autoMatriculePreview : '');
                       const payNumeric = Number(salaireBase || 0);
                       const penNumeric = Number(penaliteRetard || 0);
+                      const empDevise = entById[String(editingEmp?.entreprise_id || entrepriseId)]?.devise || 'FCFA';
                       const payrollFields = {
                         mode_remuneration: modeRemun || undefined,
+                        type_remuneration: modeRemun || undefined,
                         salaire_base: payNumeric > 0 ? payNumeric : undefined,
-                        taux_penalite_retard: modeRemun === 'tache' && penNumeric > 0 ? penNumeric : undefined,
-                        devise: modeRemun ? 'FCFA' : undefined,
+                        taux_horaire: modeRemun === 'horaire' && payNumeric > 0 ? payNumeric : undefined,
+                        taux_penalite_retard: penNumeric > 0 ? penNumeric : 0,
+                        devise: modeRemun ? empDevise : undefined,
                       };
                       const payload = editingEmp
                         ? {
@@ -2770,6 +2876,16 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                       if (selectedDays.length === 0) {
                         return Alert.alert('Erreur', 'Sélectionnez au moins un jour');
                       }
+                      const hhmmRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
+                      if (!hhmmRegex.test(heureDebut.trim()) || !hhmmRegex.test(heureFin.trim())) {
+                        return Alert.alert('Erreur', 'Les heures de début et de fin doivent être au format HH:MM (ex: 08:00)');
+                      }
+                      if (pauseDebut.trim() && !hhmmRegex.test(pauseDebut.trim())) {
+                        return Alert.alert('Erreur', 'Le début de pause doit être au format HH:MM');
+                      }
+                      if (pauseFin.trim() && !hhmmRegex.test(pauseFin.trim())) {
+                        return Alert.alert('Erreur', 'La fin de pause doit être au format HH:MM');
+                      }
                       const debutClean = horaireDateDebut.trim();
                       const finClean = horaireDateFin.trim();
                       if (debutClean && finClean && finClean < debutClean) {
@@ -2938,11 +3054,23 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                         <TouchableOpacity
                           style={{ marginLeft: 8 }}
                           onPress={() =>
-                            deleteEmpreinte.mutate({
-                              employeId: enrolEmp.id,
-                              serial: fp.serial,
-                              fingerId: fp.finger_id,
-                            })
+                            Alert.alert(
+                              "Supprimer l'empreinte ?",
+                              `Capteur #${fp.finger_id} (${fp.serial})`,
+                              [
+                                { text: 'Annuler', style: 'cancel' },
+                                {
+                                  text: 'Supprimer',
+                                  style: 'destructive',
+                                  onPress: () =>
+                                    deleteEmpreinte.mutate({
+                                      employeId: enrolEmp.id,
+                                      serial: fp.serial,
+                                      fingerId: fp.finger_id,
+                                    }),
+                                },
+                              ]
+                            )
                           }
                         >
                           <Ionicons name="trash-outline" size={18} color={colors.danger} />
@@ -3023,13 +3151,13 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
             <View style={s.modalSheet}>
               {taskEmp && (() => {
                 const payInfo = resolveEmployeePayroll(taskEmp, localPayrollMap[String(taskEmp.id)] || null, null);
-                const empTasks = tasksList.filter((t) => String(t.employe_id) === String(taskEmp.id));
+                const empTasks = taskEmpDetailQuery.data || tasksList.filter((t) => String(t.employe_id) === String(taskEmp.id));
                 return (
                   <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 16 }}>
                     <Text style={s.modalTitle}>Tâches effectuées</Text>
                     <Text style={[s.muted, { textAlign: 'center', marginBottom: 12 }]}>
                       {[taskEmp.prenom, taskEmp.nom].filter(Boolean).join(' ')} •{' '}
-                      {payInfo.taskRate > 0 ? `${formatCurrency(payInfo.taskRate)} / tâche` : 'Tarif tâche non défini'}
+                      {payInfo.taskRate > 0 ? `${formatCurrency(payInfo.taskRate, payInfo.devise)} / tâche` : 'Tarif tâche non défini'}
                     </Text>
                     <TextInput
                       style={s.input}
@@ -3057,21 +3185,23 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                     </View>
                     <Button
                       title="Enregistrer la tâche"
+                      loading={createTaskMutation.isPending}
                       style={{ marginBottom: 12, backgroundColor: colors.teal }}
-                      onPress={async () => {
+                      onPress={() => {
                         if (!taskTitre.trim()) return Alert.alert('Erreur', 'Libellé requis');
-                        const next = await addLocalTask({
-                          employe_id: taskEmp.id,
-                          titre: taskTitre.trim(),
-                          quantite: Math.max(1, Number(taskQuantite) || 1),
-                          date: taskDate.trim() || new Date().toISOString().slice(0, 10),
+                        createTaskMutation.mutate({
+                          employeId: taskEmp.id,
+                          payload: {
+                            titre: taskTitre.trim(),
+                            quantite: Math.max(1, Number(taskQuantite) || 1),
+                            date: taskDate.trim() || new Date().toISOString().slice(0, 10),
+                          },
                         });
-                        setTasksList(next);
-                        setTaskTitre('');
-                        setTaskQuantite('1');
                       }}
                     />
-                    {empTasks.length === 0 ? (
+                    {taskEmpDetailQuery.isLoading ? (
+                      <ActivityIndicator size="small" color={colors.primary} style={{ marginVertical: 12 }} />
+                    ) : empTasks.length === 0 ? (
                       <Text style={[s.muted, { textAlign: 'center', paddingVertical: 12 }]}>
                         Aucune tâche enregistrée pour cet employé.
                       </Text>
@@ -3081,16 +3211,27 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                           <View style={{ flex: 1, minWidth: 0, marginRight: 8 }}>
                             <Text style={s.fingerTitle}>{t.titre} × {t.quantite}</Text>
                             <Text style={s.fingerHint}>
-                              {t.date}
-                              {payInfo.taskRate > 0 ? ` • ${formatCurrency(t.quantite * payInfo.taskRate)}` : ''}
+                              {String(t.date || '').slice(0, 10)}
+                              {payInfo.taskRate > 0 ? ` • ${formatCurrency(t.quantite * payInfo.taskRate, payInfo.devise)}` : ''}
                             </Text>
                           </View>
                           <TouchableOpacity
                             style={{ flexShrink: 0 }}
-                            onPress={async () => {
-                              const next = await deleteLocalTask(t.id);
-                              setTasksList(next);
-                            }}
+                            disabled={deleteTaskMutation.isPending}
+                            onPress={() =>
+                              Alert.alert(
+                                'Supprimer cette tâche ?',
+                                `${t.titre} × ${t.quantite}`,
+                                [
+                                  { text: 'Annuler', style: 'cancel' },
+                                  {
+                                    text: 'Supprimer',
+                                    style: 'destructive',
+                                    onPress: () => deleteTaskMutation.mutate({ employeId: taskEmp.id, taskId: t.id }),
+                                  },
+                                ]
+                              )
+                            }
                           >
                             <Ionicons name="trash-outline" size={18} color={colors.danger} />
                           </TouchableOpacity>
@@ -3456,6 +3597,14 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                   </Text>
                 )}
 
+                {importRows.length >= MAX_IMPORT_ROWS && (
+                  <View style={[s.importErrorBox, { backgroundColor: colors.warningSoft, borderColor: colors.warningBorder }]}>
+                    <Text style={[s.importErrorText, { color: colors.warningText }]}>
+                      Import plafonné à {MAX_IMPORT_ROWS} lignes par lot. Découpez votre fichier si nécessaire.
+                    </Text>
+                  </View>
+                )}
+
                 {importRows.length > 0 && (
                   <View style={s.importPreviewBox}>
                     {importRows.slice(0, 25).map((r, idx) => (
@@ -3729,8 +3878,6 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                   return hay.includes(qCred);
                 });
 
-              const copyableRows = dirRows.filter((r) => Boolean(r.passwordVal));
-
               return (
                 <>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
@@ -3745,7 +3892,7 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                     </TouchableOpacity>
                   </View>
                   <Text style={{ fontSize: 12, color: colors.textMuted, marginBottom: 10, lineHeight: 17 }}>
-                    Liste « Nom de connexion || Mot de passe » pour connecter chaque employé sur son téléphone.
+                    Liste « Nom de connexion || Mot de passe » de la session courante (les exports en masse de mots de passe en clair sont désactivés par sécurité).
                   </Text>
                   <TextInput
                     style={s.input}
@@ -3754,86 +3901,6 @@ export default function EmployesScreen({ sectionMode = 'all' }) {
                     value={credsSearch}
                     onChangeText={setCredsSearch}
                   />
-                  {dirRows.length > 0 && (
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
-                      <TouchableOpacity
-                        style={s.toolBtn}
-                        onPress={() =>
-                          exportToCSV(
-                            `identifiants_employes_${new Date().toISOString().slice(0, 10)}.csv`,
-                            ['Nom complet', 'Poste', 'Nom de connexion', 'Email technique', 'Mot de passe'],
-                            dirRows.map((r) => [
-                              r.fullName,
-                              r.emp?.poste || '-',
-                              r.loginName,
-                              r.fullEmail,
-                              r.passwordVal || 'Non généré ici',
-                            ])
-                          )
-                        }
-                      >
-                        <Ionicons name="document-text-outline" size={14} color={colors.text} />
-                        <Text style={s.toolBtnText}>CSV</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={[s.toolBtn, { borderColor: colors.primary, backgroundColor: colors.primary }]}
-                        onPress={() =>
-                          exportToPDF({
-                            title: 'Identifiants de connexion employés',
-                            subtitle: `${dirRows.length} employé(s) • Document confidentiel`,
-                            filename: `identifiants_employes_${new Date().toISOString().slice(0, 10)}.pdf`,
-                            headers: ['Nom complet', 'Poste', 'Identifiant', 'Email technique', 'Mot de passe'],
-                            rows: dirRows.map((r) => [
-                              r.fullName,
-                              r.emp?.poste || '-',
-                              r.loginName,
-                              r.fullEmail,
-                              r.passwordVal || 'Non généré ici',
-                            ]),
-                          })
-                        }
-                      >
-                        <Ionicons name="download-outline" size={14} color="#fff" />
-                        <Text style={[s.toolBtnText, { color: '#fff' }]}>PDF</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={s.toolBtn}
-                        onPress={() =>
-                          printTableDocument({
-                            title: 'Identifiants de connexion employés',
-                            subtitle: `${dirRows.length} employé(s) • Document confidentiel`,
-                            headers: ['Nom complet', 'Poste', 'Identifiant', 'Email technique', 'Mot de passe'],
-                            rows: dirRows.map((r) => [
-                              r.fullName,
-                              r.emp?.poste || '-',
-                              r.loginName,
-                              r.fullEmail,
-                              r.passwordVal || 'Non généré ici',
-                            ]),
-                          })
-                        }
-                      >
-                        <Ionicons name="print-outline" size={14} color={colors.text} />
-                        <Text style={s.toolBtnText}>Imprimer</Text>
-                      </TouchableOpacity>
-                      {copyableRows.length > 0 && (
-                        <TouchableOpacity
-                          style={[s.toolBtn, { borderColor: colors.primary, backgroundColor: colors.accentSurface }]}
-                          onPress={() => {
-                            const batch = copyableRows
-                              .map((r) => `${r.fullName} — ${r.loginName} || ${r.passwordVal}`)
-                              .join('\n');
-                            Share.share({ message: batch }).catch(() => {});
-                          }}
-                        >
-                          <Ionicons name="share-outline" size={14} color={colors.primary} />
-                          <Text style={[s.toolBtnText, { color: colors.primary }]}>
-                            Partager ({copyableRows.length})
-                          </Text>
-                        </TouchableOpacity>
-                      )}
-                    </View>
-                  )}
                   <ScrollView style={{ maxHeight: 360 }}>
                     {dirRows.length === 0 ? (
                       <Text style={{ textAlign: 'center', color: colors.textMuted, paddingVertical: 18 }}>
@@ -4235,4 +4302,3 @@ const makeSForTheme = () => StyleSheet.create({
     borderBottomColor: colors.border,
   },
 });
-let s = makeSForTheme();

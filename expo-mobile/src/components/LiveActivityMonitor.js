@@ -19,7 +19,8 @@ import {
 import { isRecentlyMutatedLocally } from '../utils/notifyBus';
 import { isTerminalOnline } from '../utils/terminalUtils';
 
-const POLL_INTERVAL_MS = 10000;
+const POLL_INTERVAL_MS = 30000;
+const MAX_BACKOFF_MS = 120000;
 const SLOW_POLL_EVERY_N_TICKS = 3;
 
 function pointageKey(pt) {
@@ -116,6 +117,8 @@ export default function LiveActivityMonitor() {
 
     let cancelled = false;
     let running = false;
+    let timeoutId = null;
+    let consecutiveErrors = 0;
 
     const emitIfAllowed = (evt, entityId) => {
       const { authCtx: ac, accessScope: sc, notifCtx: nc } = latestDepsRef.current;
@@ -129,6 +132,7 @@ export default function LiveActivityMonitor() {
       if (cancelled || running) return;
       if (AppState.currentState && AppState.currentState !== 'active') return;
       running = true;
+      let hadError = false;
       try {
         const deps = latestDepsRef.current;
         const st = stateRef.current;
@@ -168,7 +172,7 @@ export default function LiveActivityMonitor() {
               }
             }
           } catch {
-            /* ignore polling network hiccup */
+            hadError = true;
           }
         }
 
@@ -191,7 +195,7 @@ export default function LiveActivityMonitor() {
               }
             }
           } catch {
-            /* ignore */
+            hadError = true;
           }
         }
 
@@ -279,7 +283,7 @@ export default function LiveActivityMonitor() {
                 }
               }
             } catch {
-              /* ignore */
+              hadError = true;
             }
           }
         }
@@ -356,7 +360,7 @@ export default function LiveActivityMonitor() {
               }
             }
           } catch {
-            /* ignore */
+            hadError = true;
           }
         }
 
@@ -397,7 +401,7 @@ export default function LiveActivityMonitor() {
               }
             }
           } catch {
-            /* ignore */
+            hadError = true;
           }
         }
 
@@ -449,27 +453,35 @@ export default function LiveActivityMonitor() {
               }
             }
           } catch {
-            /* ignore */
+            hadError = true;
           }
         }
 
         st.bootstrapped = true;
+        consecutiveErrors = hadError ? Math.min(4, consecutiveErrors + 1) : 0;
+      } catch {
+        consecutiveErrors = Math.min(4, consecutiveErrors + 1);
       } finally {
         running = false;
+        if (!cancelled) {
+          const delay = Math.min(MAX_BACKOFF_MS, POLL_INTERVAL_MS * Math.pow(2, consecutiveErrors));
+          timeoutId = setTimeout(tick, delay);
+        }
       }
     };
 
     tick();
-    const intervalId = setInterval(tick, POLL_INTERVAL_MS);
     const sub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
+        consecutiveErrors = 0;
+        if (timeoutId) clearTimeout(timeoutId);
         tick();
       }
     });
 
     return () => {
       cancelled = true;
-      clearInterval(intervalId);
+      if (timeoutId) clearTimeout(timeoutId);
       sub?.remove?.();
     };
   }, [token, user?.id]);

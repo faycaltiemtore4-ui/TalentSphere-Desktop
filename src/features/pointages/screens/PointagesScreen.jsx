@@ -14,10 +14,16 @@ import { notify } from '../../../utils/notifyBus';
 import { useScope, useResolvedEntId } from '../../../context/ScopeContext';
 import { useScope as useAuthScope } from '../../../hooks/useScope';
 import ModuleScopeBar from '../../../components/ModuleScopeBar';
+import PairedPointagesTable from '../../../components/PairedPointagesTable';
 import Card from '../../../components/ui/Card';
 import Badge from '../../../components/ui/Badge';
 import { Loading, EmptyState, ErrorState } from '../../../components/feedback/States';
+import {
+  pairPointagesIntoSessions,
+  sortPairedSessions,
+} from '../../../utils/pointagePairing';
 import { colors } from '../../../theme/colors';
+import { useI18n } from '../../../context/I18nContext';
 
 function formatDateTime(raw) {
   if (!raw) return { date: '—', time: '—' };
@@ -25,7 +31,7 @@ function formatDateTime(raw) {
   if (Number.isNaN(d.getTime())) return { date: String(raw), time: '' };
   return {
     date: d.toLocaleDateString('fr-FR'),
-    time: d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+    time: d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
   };
 }
 
@@ -37,21 +43,30 @@ function getPointeuseKey(p) {
   return String(p?.id ?? getPointeuseSerial(p));
 }
 
-export default function PointagesScreen({ defaultMethode = '' }) {
+export default function PointagesScreen({ defaultMethode = '', onNavigateAdmin }) {
+  const { t } = useI18n();
   const qc = useQueryClient();
   const { user } = useAuth();
   const isSuperAdmin = user?.role === ROLES.SUPERADMIN;
+  const isGlobal = [ROLES.SUPERADMIN, ROLES.TECHNICIEN].includes(user?.role);
   const employeeSelf = user?.role === ROLES.EMPLOYE;
   const employeeSelfId = user?.employe_id ?? user?.employee_id ?? null;
   const { selectedSiteId, selectedDeptId } = useScope();
   const { siteIds, isRestrictedToSites } = useAuthScope();
   const [dateFilter, setDateFilter] = useState('');
+  const [dateDraft, setDateDraft] = useState('');
   const [resultatFilter, setResultatFilter] = useState('');
   const [methodeFilter, setMethodeFilter] = useState(defaultMethode);
   const [retardOnly, setRetardOnly] = useState(false);
   const [search, setSearch] = useState('');
+  const [viewMode, setViewMode] = useState('paired');
+  const [sortKey, setSortKey] = useState('date');
+  const [sortDir, setSortDir] = useState('desc');
   const [page, setPage] = useState(1);
+  const [serverSkip, setServerSkip] = useState(0);
+  const serverLimit = 200;
   const [selected, setSelected] = useState(null);
+  const [selectedSession, setSelectedSession] = useState(null);
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [resetConfirmText, setResetConfirmText] = useState('');
   const [resetIncludePresences, setResetIncludePresences] = useState(true);
@@ -77,7 +92,8 @@ export default function PointagesScreen({ defaultMethode = '' }) {
 
   useEffect(() => {
     setPage(1);
-  }, [entrepriseId, selectedSiteId, selectedDeptId]);
+    setServerSkip(0);
+  }, [entrepriseId, selectedSiteId, selectedDeptId, dateFilter, resultatFilter]);
 
   const employes = useQuery({
     queryKey: ['employes-lookup', entrepriseId, employeeSelfId],
@@ -92,13 +108,15 @@ export default function PointagesScreen({ defaultMethode = '' }) {
   });
 
   const pointages = useQuery({
-    queryKey: ['pointages', entrepriseId, dateFilter, resultatFilter, employeeSelfId],
+    queryKey: ['pointages', entrepriseId, dateFilter, resultatFilter, employeeSelfId, serverSkip],
     queryFn: () =>
       pointagesApi.list({
         entreprise_id: entrepriseId || undefined,
         ...(employeeSelf ? { employe_id: employeeSelfId || '__none__' } : {}),
         date: dateFilter || undefined,
         resultat: resultatFilter === 'rejets' ? undefined : resultatFilter || undefined,
+        limit: serverLimit,
+        skip: serverSkip,
       }),
   });
 
@@ -195,9 +213,38 @@ export default function PointagesScreen({ defaultMethode = '' }) {
     },
   });
 
-  if (pointages.isLoading) return <Loading />;
+  if (
+    pointages.isLoading ||
+    (!employeeSelf && Boolean(defaultMethode) && (entreprises.isLoading || entreprises.isModulesLoading))
+  ) {
+    return <Loading />;
+  }
   if (pointages.error) {
     return <ErrorState message={pointages.error.message} onRetry={pointages.refetch} />;
+  }
+
+  if (!employeeSelf && defaultMethode && entList.length === 0) {
+    const modTitle = METHODE_LABELS[defaultMethode] || defaultMethode.toUpperCase();
+    return (
+      <Card>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+          <Clock size={22} color={colors.primary} />
+          <div style={{ fontSize: 16, fontWeight: 700, color: colors.text }}>
+            Pointages {modTitle}
+          </div>
+        </div>
+        <div style={{ fontSize: 14, color: colors.textMuted, lineHeight: '20px', marginBottom: 12 }}>
+          {isGlobal
+            ? `Aucune entreprise n'a encore activé le module ${modTitle}. Activez-le dans Administration > Équipements & Licences.`
+            : `Le module ${modTitle} n'est pas activé sur votre entreprise.`}
+        </div>
+        {isGlobal && onNavigateAdmin && (
+          <button type="button" className="btn" onClick={onNavigateAdmin}>
+            Ouvrir Équipements & Licences
+          </button>
+        )}
+      </Card>
+    );
   }
 
   const empRecordMap = Object.fromEntries(
@@ -213,7 +260,14 @@ export default function PointagesScreen({ defaultMethode = '' }) {
     rawEnts.map((ent) => [String(ent.id), ent.nom])
   );
 
-  const allItems = (pointages.data?.items || []).filter(
+  const rawItems = pointages.data?.items || [];
+  const totalServerPointages = Number(pointages.data?.total || rawItems.length);
+  const hasServerPagination = totalServerPointages > serverLimit || serverSkip > 0;
+  const serverRangeStart = rawItems.length > 0 ? serverSkip + 1 : 0;
+  const serverRangeEnd = serverSkip + rawItems.length;
+  const canPrevServerBatch = serverSkip > 0;
+  const canNextServerBatch = serverSkip + rawItems.length < totalServerPointages;
+  const allItems = rawItems.filter(
     (pt) => !employeeSelf || (employeeSelfId && String(pt.employe_id) === String(employeeSelfId))
   );
 
@@ -289,34 +343,83 @@ export default function PointagesScreen({ defaultMethode = '' }) {
     return true;
   });
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const pairedSessions = sortPairedSessions(
+    pairPointagesIntoSessions(filtered, {
+      getEmpName,
+      getEntName,
+    }),
+    sortKey,
+    sortDir
+  );
+
+  const activeList = viewMode === 'paired' ? pairedSessions : filtered;
+  const totalPages = Math.max(1, Math.ceil(activeList.length / pageSize));
   const safePage = Math.min(page, totalPages);
-  const visible = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const visible = activeList.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   const retardsCount = filtered.filter(isPtRetard).length;
+  const openSessionsCount = pairedSessions.filter((s) => !s.rejected && s.entreePt && !s.sortiePt).length;
+  const closedSessionsCount = pairedSessions.filter((s) => !s.rejected && s.entreePt && s.sortiePt).length;
+
+  const handleSortChange = (key) => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setSortKey(key);
+      setSortDir('desc');
+    }
+    setPage(1);
+  };
 
   const buildRows = () =>
-    filtered.map((pt, i) => {
-      const { date, time } = formatDateTime(pt.date || pt.date_heure || pt.horodatage || pt.cree_le);
-      const isRetard = isPtRetard(pt);
-      const statut = isRetard
-        ? `Retard${pt.retard_minutes ? ` (${pt.retard_minutes} min)` : ''}`
-        : pt.resultat || 'Normal';
-      return [
-        date,
-        time,
-        getEmpName(pt, i + 1),
-        getEntName(pt),
-        pt.serial_pointeuse || pt.pointeuse_serial || '—',
-        (pt.type_pointage || pt.type) === 'sortie' ? 'Sortie' : 'Entrée',
-        statut,
-      ];
-    });
+    viewMode === 'paired'
+      ? pairedSessions.map((row) => {
+          const statut = row.rejected
+            ? row.resultat === 'inconnu'
+              ? 'Inconnu'
+              : 'Refusé'
+            : row.isRetard
+              ? `Retard${row.retardMinutes ? ` (${row.retardMinutes} min)` : ''}`
+              : row.sortiePt
+                ? 'Présent'
+                : 'En cours';
+          return [
+            row.dateKey,
+            row.empName,
+            row.entreeTime || '—',
+            row.sortiePt ? row.sortieTime : '-',
+            row.durationLabel || '—',
+            row.entName,
+            row.pointeuse,
+            statut,
+          ];
+        })
+      : filtered.map((pt, i) => {
+          const { date, time } = formatDateTime(pt.date || pt.date_heure || pt.horodatage || pt.cree_le);
+          const isRetard = isPtRetard(pt);
+          const statut = isRetard
+            ? `Retard${pt.retard_minutes ? ` (${pt.retard_minutes} min)` : ''}`
+            : pt.resultat || 'Normal';
+          return [
+            date,
+            time,
+            getEmpName(pt, i + 1),
+            getEntName(pt),
+            pt.serial_pointeuse || pt.pointeuse_serial || '—',
+            (pt.type_pointage || pt.type) === 'sortie' ? 'Sortie' : 'Entrée',
+            statut,
+          ];
+        });
+
+  const exportHeaders =
+    viewMode === 'paired'
+      ? ['Date', 'Employé', 'Entrée', 'Sortie', 'Durée', 'Entreprise', 'Pointeuse', 'Statut']
+      : ['Date', 'Heure', 'Employé', 'Entreprise', 'Pointeuse', 'Type', 'Statut'];
 
   const handleCSV = () => {
     exportToCSV(
       `pointages_${dateFilter || 'tous'}.csv`,
-      ['Date', 'Heure', 'Employé', 'Entreprise', 'Pointeuse', 'Type', 'Statut'],
+      exportHeaders,
       buildRows()
     );
   };
@@ -324,9 +427,9 @@ export default function PointagesScreen({ defaultMethode = '' }) {
   const handlePDF = () => {
     exportToPDF({
       title: 'Historique des Pointages',
-      subtitle: `Généré le ${new Date().toLocaleString('fr-FR')} — ${filtered.length} enregistrement(s)`,
+      subtitle: `Généré le ${new Date().toLocaleString('fr-FR')} — ${activeList.length} enregistrement(s)`,
       filename: `pointages_${dateFilter || 'tous'}.pdf`,
-      headers: ['Date', 'Heure', 'Employé', 'Entreprise', 'Pointeuse', 'Type', 'Statut'],
+      headers: exportHeaders,
       rows: buildRows(),
     });
   };
@@ -334,8 +437,8 @@ export default function PointagesScreen({ defaultMethode = '' }) {
   const handlePrint = () => {
     printTableDocument({
       title: 'Historique des Pointages',
-      subtitle: `Généré le ${new Date().toLocaleString('fr-FR')} — ${filtered.length} enregistrement(s)`,
-      headers: ['Date', 'Heure', 'Employé', 'Entreprise', 'Pointeuse', 'Type', 'Statut'],
+      subtitle: `Généré le ${new Date().toLocaleString('fr-FR')} — ${activeList.length} enregistrement(s)`,
+      headers: exportHeaders,
       rows: buildRows(),
     });
   };
@@ -408,7 +511,7 @@ export default function PointagesScreen({ defaultMethode = '' }) {
             }}
           >
             <Printer size={15} color={colors.primary} />
-            <span>Imprimer</span>
+            <span>{t('common.print')}</span>
           </button>
         </div>
 
@@ -439,14 +542,14 @@ export default function PointagesScreen({ defaultMethode = '' }) {
               }}
             >
               <RotateCcw size={14} />
-              <span>Réinitialiser (Tests)</span>
+              <span>{t('pointages.resetTestBtn')}</span>
             </button>
           )}
           <button
             type="button"
             className="icon-btn"
             onClick={() => pointages.refetch()}
-            title="Actualiser"
+            title={t('common.refresh')}
           >
             <RefreshCw
               size={18}
@@ -459,7 +562,7 @@ export default function PointagesScreen({ defaultMethode = '' }) {
       {/* Filtres */}
       <input
         className="input"
-        placeholder="Rechercher un employé, une pointeuse..."
+        placeholder={t('pointages.searchPlaceholder')}
         value={search}
         onChange={(e) => {
           setSearch(e.target.value);
@@ -475,26 +578,85 @@ export default function PointagesScreen({ defaultMethode = '' }) {
         showDept
       />
 
-      <div style={{ marginBottom: 8 }}>
-        <input
-          type="date"
-          className="input"
-          value={dateFilter}
-          onChange={(e) => {
-            setDateFilter(e.target.value);
-            setPage(1);
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          setDateFilter(dateDraft);
+          setPage(1);
+        }}
+        style={{ display: 'flex', alignItems: 'flex-end', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}
+      >
+        <div>
+          <label
+            style={{
+              display: 'block',
+              fontSize: 12,
+              fontWeight: 600,
+              color: colors.textMuted,
+              marginBottom: 4,
+            }}
+          >
+            Date
+          </label>
+          <input
+            type="date"
+            className="input"
+            value={dateDraft}
+            onChange={(e) => {
+              const v = e.target.value;
+              setDateDraft(v);
+              setDateFilter(v);
+              setPage(1);
+            }}
+            style={{ marginBottom: 0, width: 175 }}
+          />
+        </div>
+        <button
+          type="submit"
+          style={{
+            padding: '11px 16px',
+            borderRadius: 10,
+            border: `1px solid ${colors.border}`,
+            backgroundColor: colors.card,
+            color: colors.text,
+            fontSize: 13.5,
+            fontWeight: 600,
+            cursor: 'pointer',
           }}
-          style={{ marginBottom: 0, width: 170 }}
-        />
-      </div>
+        >
+          Filtrer
+        </button>
+        {dateFilter && (
+          <button
+            type="button"
+            onClick={() => {
+              setDateDraft('');
+              setDateFilter('');
+              setPage(1);
+            }}
+            style={{
+              padding: '11px 12px',
+              borderRadius: 10,
+              border: `1px solid ${colors.border}`,
+              backgroundColor: colors.surfaceMuted,
+              color: colors.textMuted,
+              fontSize: 12.5,
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            Toutes les dates
+          </button>
+        )}
+      </form>
 
       {!defaultMethode && (
         <div style={{ display: 'flex', gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
           {[
-            ['', 'Toutes méthodes'],
-            ['biometrie', 'Biométrie'],
-            ['qrcode', 'QR Code'],
-            ['rfid', 'RFID'],
+            ['', t('pointages.allMethods')],
+            ['biometrie', t('pointages.biometrie')],
+            ['qrcode', t('pointages.qrcode')],
+            ['rfid', t('pointages.rfid')],
           ].map(([k, lbl]) => (
             <button
               key={k || 'all-meth'}
@@ -522,11 +684,11 @@ export default function PointagesScreen({ defaultMethode = '' }) {
 
       <div style={{ display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>
         {[
-          ['', 'Tous'],
-          ['accepte', 'Acceptés'],
-          ['rejets', 'Rejets & Inconnus'],
-          ['refuse', 'Refusés'],
-          ['inconnu', 'Inconnus'],
+          ['', t('pointages.all')],
+          ['accepte', t('pointages.accepted')],
+          ['rejets', t('pointages.rejectionsAndUnknown')],
+          ['refuse', t('pointages.refused')],
+          ['inconnu', t('pointages.unknown')],
         ].map(([k, lbl]) => (
           <button
             key={k || 'all'}
@@ -551,33 +713,140 @@ export default function PointagesScreen({ defaultMethode = '' }) {
         ))}
       </div>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-        <button
-          type="button"
-          onClick={() => {
-            setRetardOnly((v) => !v);
-            setPage(1);
-          }}
-          style={{
-            padding: '6px 12px',
-            borderRadius: 8,
-            border: `1px solid ${retardOnly ? colors.warning : colors.border}`,
-            backgroundColor: retardOnly ? colors.warning : colors.card,
-            color: retardOnly ? '#fff' : colors.text,
-            fontSize: 13,
-            fontWeight: 600,
-            cursor: 'pointer',
-          }}
-        >
-          Retards uniquement ({retardsCount})
-        </button>
-        <span style={{ fontSize: 13, color: colors.textMuted }}>
-          {filtered.length} pointage(s)
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          <button
+            type="button"
+            onClick={() => {
+              setRetardOnly((v) => !v);
+              setPage(1);
+            }}
+            style={{
+              padding: '6px 12px',
+              borderRadius: 8,
+              border: `1px solid ${retardOnly ? colors.warning : colors.border}`,
+              backgroundColor: retardOnly ? colors.warning : colors.card,
+              color: retardOnly ? '#fff' : colors.text,
+              fontSize: 13,
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            {t('pointages.lateOnly')} ({retardsCount})
+          </button>
+          <div style={{ display: 'inline-flex', borderRadius: 8, border: `1px solid ${colors.border}`, overflow: 'hidden' }}>
+            {[
+              ['paired', 'Entrée / Sortie'],
+              ['raw', 'Flux brut'],
+            ].map(([mode, lbl]) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => {
+                  setViewMode(mode);
+                  setPage(1);
+                }}
+                style={{
+                  padding: '6px 10px',
+                  border: 'none',
+                  backgroundColor: viewMode === mode ? colors.primary : colors.card,
+                  color: viewMode === mode ? '#fff' : colors.textMuted,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        </div>
+        <span style={{ fontSize: 12.5, color: colors.textMuted, fontVariantNumeric: 'tabular-nums' }}>
+          {viewMode === 'paired'
+            ? `${pairedSessions.length} session(s) · ${closedSessionsCount} complète(s) · ${openSessionsCount} en cours`
+            : `${filtered.length}`}
         </span>
       </div>
 
+      {hasServerPagination && (
+        <div
+          style={{
+            padding: '8px 12px',
+            borderRadius: 8,
+            backgroundColor: colors.accentSurface,
+            border: `1px solid ${colors.border}`,
+            color: colors.text,
+            fontSize: 12,
+            marginBottom: 10,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+          }}
+        >
+          <span>
+            {t('pointages.serverBatch')} <strong>{serverRangeStart}–{serverRangeEnd}</strong> / <strong>{totalServerPointages}</strong>
+          </span>
+          <div style={{ display: 'inline-flex', gap: 6 }}>
+            <button
+              type="button"
+              disabled={!canPrevServerBatch || pointages.isFetching}
+              onClick={() => {
+                setServerSkip((s) => Math.max(0, s - serverLimit));
+                setPage(1);
+              }}
+              style={{
+                padding: '4px 10px',
+                borderRadius: 6,
+                border: `1px solid ${colors.border}`,
+                backgroundColor: colors.card,
+                color: colors.text,
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: !canPrevServerBatch ? 'not-allowed' : 'pointer',
+                opacity: !canPrevServerBatch ? 0.45 : 1,
+              }}
+            >
+              {t('pointages.batchPrev')}
+            </button>
+            <button
+              type="button"
+              disabled={!canNextServerBatch || pointages.isFetching}
+              onClick={() => {
+                setServerSkip((s) => s + serverLimit);
+                setPage(1);
+              }}
+              style={{
+                padding: '4px 10px',
+                borderRadius: 6,
+                border: `1px solid ${colors.border}`,
+                backgroundColor: colors.card,
+                color: colors.text,
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: !canNextServerBatch ? 'not-allowed' : 'pointer',
+                opacity: !canNextServerBatch ? 0.45 : 1,
+              }}
+            >
+              {t('pointages.batchNext')}
+            </button>
+          </div>
+        </div>
+      )}
+
       {visible.length === 0 ? (
-        <EmptyState message="Aucun pointage enregistré pour ces critères" />
+        <EmptyState message={t('pointages.noScans')} />
+      ) : viewMode === 'paired' ? (
+        <PairedPointagesTable
+          sessions={visible}
+          showEmployee={!employeeSelf}
+          sortKey={sortKey}
+          sortDir={sortDir}
+          onSortChange={handleSortChange}
+          onSelectSession={setSelectedSession}
+          emptyMessage={t('pointages.noScans')}
+        />
       ) : (
         visible.map((pt, idx) => {
           const { date, time } = formatDateTime(pt.date || pt.date_heure || pt.horodatage || pt.cree_le);
@@ -667,6 +936,71 @@ export default function PointagesScreen({ defaultMethode = '' }) {
           >
             Suivant →
           </button>
+        </div>
+      )}
+
+      {selectedSession && (
+        <div className="modal-backdrop" onClick={() => setSelectedSession(null)}>
+          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ margin: '0 0 12px', fontSize: 20, color: colors.primary }}>
+              Détail du pointage (Entrée / Sortie)
+            </h3>
+            <div style={{ fontSize: 14, lineHeight: '26px', color: colors.text }}>
+              <div>
+                <strong>Employé :</strong> {selectedSession.empName}
+              </div>
+              <div>
+                <strong>Date :</strong> {selectedSession.dateKey}
+                {selectedSession.totalPassagesDay > 1
+                  ? ` (Passage ${selectedSession.passageIndex}/${selectedSession.totalPassagesDay})`
+                  : ''}
+              </div>
+              <div>
+                <strong>Entrée :</strong> {selectedSession.entreeTime || '—'}
+              </div>
+              <div>
+                <strong>Sortie :</strong> {selectedSession.sortiePt ? selectedSession.sortieTime : 'Pas encore pointée'}
+              </div>
+              {selectedSession.durationLabel && (
+                <div>
+                  <strong>Durée mesurée :</strong> {selectedSession.durationLabel}
+                </div>
+              )}
+              <div>
+                <strong>Méthode :</strong>{' '}
+                {METHODE_LABELS[String(selectedSession.methode || 'biometrie').toLowerCase()] ||
+                  selectedSession.methode ||
+                  'Biométrie'}
+              </div>
+              <div>
+                <strong>Statut :</strong>{' '}
+                {selectedSession.rejected
+                  ? selectedSession.resultat === 'inconnu'
+                    ? 'Inconnu'
+                    : 'Refusé'
+                  : selectedSession.isRetard
+                    ? `En retard${selectedSession.retardMinutes ? ` (${selectedSession.retardMinutes} min)` : ''}`
+                    : selectedSession.sortiePt
+                      ? 'Présent'
+                      : 'En cours'}
+              </div>
+              <div>
+                <strong>Entreprise :</strong> {selectedSession.entName}
+              </div>
+              <div>
+                <strong>Pointeuse / Site :</strong>{' '}
+                {selectedSession.pointeuse !== '—' ? selectedSession.pointeuse : selectedSession.siteNom}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedSession(null)}
+              className="btn"
+              style={{ backgroundColor: colors.primary, marginTop: 18 }}
+            >
+              Fermer
+            </button>
+          </div>
         </div>
       )}
 

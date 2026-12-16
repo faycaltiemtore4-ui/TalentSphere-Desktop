@@ -1,6 +1,7 @@
+import { makeXlsx } from './xlsxWriter';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import * as XLSX from 'xlsx';
+import client from '../services/http/client';
 
 function triggerDownload(blob, filename) {
   const url = URL.createObjectURL(blob);
@@ -13,10 +14,17 @@ function triggerDownload(blob, filename) {
   URL.revokeObjectURL(url);
 }
 
+export function sanitizeSpreadsheetCell(val) {
+  if (val === null || val === undefined) return '';
+  if (typeof val === 'number' || typeof val === 'boolean') return val;
+  const s = String(val);
+  return /^[\t\r ]*[=+\-@]|^[\t\r]/.test(s) ? `'${s}` : s;
+}
+
 export function exportToCSV(filename, headers, rows) {
   const escapeCell = (val) => {
-    const s = val === null || val === undefined ? '' : String(val);
-    return `"${s.replace(/"/g, '""')}"`;
+    const safe = String(sanitizeSpreadsheetCell(val));
+    return `"${safe.replace(/"/g, '""')}"`;
   };
   const lines = [
     headers.map(escapeCell).join(';'),
@@ -28,29 +36,7 @@ export function exportToCSV(filename, headers, rows) {
   triggerDownload(blob, filename);
 }
 
-function buildWorksheet(headers = [], rows = [], footerRow = null) {
-  const aoa = [headers, ...rows];
-  if (Array.isArray(footerRow) && footerRow.length > 0) {
-    aoa.push(footerRow);
-  }
-  const ws = XLSX.utils.aoa_to_sheet(aoa);
-  const colWidths = headers.map((h, colIdx) => {
-    let maxLen = String(h ?? '').length;
-    for (const r of rows) {
-      const cellLen = String(r?.[colIdx] ?? '').length;
-      if (cellLen > maxLen) maxLen = cellLen;
-    }
-    if (Array.isArray(footerRow)) {
-      const fLen = String(footerRow[colIdx] ?? '').length;
-      if (fLen > maxLen) maxLen = fLen;
-    }
-    return { wch: Math.min(42, Math.max(10, maxLen + 3)) };
-  });
-  ws['!cols'] = colWidths;
-  return ws;
-}
-
-export function exportToXLSX({
+export async function exportToXLSX({
   filename = 'rapport.xlsx',
   sheetName = 'Rapport',
   headers = [],
@@ -58,23 +44,27 @@ export function exportToXLSX({
   footerRow = null,
   sheets = null,
 }) {
-  const wb = XLSX.utils.book_new();
-  const targetSheets =
-    Array.isArray(sheets) && sheets.length > 0
-      ? sheets
-      : [{ name: sheetName, headers, rows, footerRow }];
-
-  targetSheets.forEach((sh, idx) => {
-    const safeName = String(sh?.name || `Feuille_${idx + 1}`)
-      .replace(/[\\/*?:[\]]/g, ' ')
-      .trim()
-      .slice(0, 31) || `Feuille_${idx + 1}`;
-    const ws = buildWorksheet(sh?.headers || [], sh?.rows || [], sh?.footerRow || null);
-    XLSX.utils.book_append_sheet(wb, ws, safeName);
+  const targetSheets = Array.isArray(sheets) && sheets.length
+    ? sheets
+    : [{ name: sheetName, headers, rows, footerRow }];
+  const cleaned = targetSheets.map((sheet) => {
+    const header = Array.isArray(sheet?.headers) ? sheet.headers.map(sanitizeSpreadsheetCell) : [];
+    const lines = [];
+    if (header.length) lines.push({ values: header, bold: true });
+    for (const row of Array.isArray(sheet?.rows) ? sheet.rows : []) {
+      lines.push({ values: Array.isArray(row) ? row.map(sanitizeSpreadsheetCell) : [], bold: false });
+    }
+    if (Array.isArray(sheet?.footerRow) && sheet.footerRow.length) {
+      lines.push({ values: sheet.footerRow.map(sanitizeSpreadsheetCell), bold: true });
+    }
+    return { name: sheet?.name, headers: header, rows: lines };
   });
-
-  const safeFile = filename.toLowerCase().endsWith('.xlsx') ? filename : `${filename}.xlsx`;
-  XLSX.writeFile(wb, safeFile);
+  const safeFile = filename.toLowerCase().endsWith('.xlsx') ? filename : filename + '.xlsx';
+  const buf = makeXlsx(cleaned);
+  const blob = new Blob([buf], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  triggerDownload(blob, safeFile);
 }
 
 export function escapeHtml(val) {
@@ -217,15 +207,70 @@ export function printTableDocument({
   printHtmlDocument(html, title || 'TalentSphere');
 }
 
-export function exportToPDF({
+export async function downloadServerPdfEndpoint(url, params = {}, filename = 'rapport.pdf') {
+  const cleanParams = Object.fromEntries(
+    Object.entries(params).filter(([, v]) => v !== '' && v !== null && v !== undefined)
+  );
+  const { data } = await client.get(url, {
+    params: cleanParams,
+    responseType: 'blob',
+  });
+  const blob = data instanceof Blob ? data : new Blob([data], { type: 'application/pdf' });
+  const safeFile = filename.toLowerCase().endsWith('.pdf') ? filename : `${filename}.pdf`;
+  triggerDownload(blob, safeFile);
+}
+
+export async function exportToPDF({
   title,
   subtitle,
-  filename,
-  headers,
-  rows,
+  filename = 'rapport.pdf',
+  headers = [],
+  rows = [],
   orientation = 'auto',
   footerRow = null,
+  kpis = undefined,
+  footer = undefined,
 }) {
+  const safeFile = filename.toLowerCase().endsWith('.pdf') ? filename : `${filename}.pdf`;
+  try {
+    const columns = headers.map((label, idx) => ({
+      key: `c${idx}`,
+      label: String(label ?? ''),
+    }));
+    const mappedRows = rows.map((r) => {
+      const obj = {};
+      headers.forEach((_, idx) => {
+        obj[`c${idx}`] = r?.[idx] ?? '';
+      });
+      return obj;
+    });
+    if (Array.isArray(footerRow) && footerRow.length > 0) {
+      const fObj = {};
+      headers.forEach((_, idx) => {
+        fObj[`c${idx}`] = footerRow[idx] ?? '';
+      });
+      mappedRows.push(fObj);
+    }
+    const { data } = await client.post(
+      '/api/rapports/pdf',
+      {
+        title: String(title || 'TalentSphere'),
+        subtitle: subtitle ? String(subtitle) : undefined,
+        filename: safeFile,
+        kpis,
+        columns,
+        rows: mappedRows,
+        footer: footer || undefined,
+      },
+      { responseType: 'blob' }
+    );
+    const blob = data instanceof Blob ? data : new Blob([data], { type: 'application/pdf' });
+    triggerDownload(blob, safeFile);
+    return;
+  } catch {
+    // Repli hors-ligne local si serveur inaccessible
+  }
+
   const resolvedOrientation =
     orientation === 'auto'
       ? (headers?.length || 0) >= 9
@@ -269,5 +314,5 @@ export function exportToPDF({
     alternateRowStyles: { fillColor: [244, 246, 250] },
   });
 
-  doc.save(filename);
+  doc.save(safeFile);
 }
