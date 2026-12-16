@@ -25,7 +25,7 @@ export default function SearchableEnterpriseSelect({
   allLabel = '— Toutes les entreprises —',
   style,
 }) {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
 
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -192,4 +192,3 @@ const makeSForTheme = () => StyleSheet.create({
   optionTextActive: { color: colors.primary, fontWeight: '700' },
   empty: { textAlign: 'center', color: colors.textMuted, paddingVertical: 16, fontSize: 13 },
 });
-let s = makeSForTheme();

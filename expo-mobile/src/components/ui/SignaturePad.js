@@ -8,16 +8,20 @@ function clamp(val, min, max) {
 }
 
 export function strokesToSvgMarkup(strokes = [], width = 320, height = 160) {
-  const safeW = Math.max(1, Math.round(width || 320));
-  const safeH = Math.max(1, Math.round(height || 160));
+  const safeW = Math.max(1, Math.round(Number.isFinite(Number(width)) ? Number(width) : 320));
+  const safeH = Math.max(1, Math.round(Number.isFinite(Number(height)) ? Number(height) : 160));
   const paths = (Array.isArray(strokes) ? strokes : [])
     .filter((st) => Array.isArray(st) && st.length > 0)
     .map((st) => {
-      if (st.length === 1) {
-        const p = st[0];
+      const pts = st
+        .map((p) => ({ x: Number(p?.x), y: Number(p?.y) }))
+        .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+      if (pts.length === 0) return '';
+      if (pts.length === 1) {
+        const p = pts[0];
         return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="1.6" fill="#0F172A" />`;
       }
-      const d = st
+      const d = pts
         .map((p, idx) => `${idx === 0 ? 'M' : 'L'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
         .join(' ');
       return `<path d="${d}" fill="none" stroke="#0F172A" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />`;

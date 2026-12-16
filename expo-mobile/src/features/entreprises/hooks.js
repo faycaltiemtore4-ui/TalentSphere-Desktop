@@ -26,6 +26,7 @@ export const useCreateEntreprise = () => {
 };
 
 export function useEntreprisesWithModules() {
+  const qc = useQueryClient();
   const { user, modules: sessionModules = [] } = useAuth();
   const isGlobal = [ROLES.SUPERADMIN, ROLES.TECHNICIEN].includes(user?.role);
   const entreprisesQuery = useEntreprises();
@@ -34,10 +35,10 @@ export function useEntreprisesWithModules() {
   const moduleQueries = useQueries({
     queries: isGlobal
       ? list.map((ent) => ({
-          queryKey: ['entreprise-modules', ent.id],
-          queryFn: () => modulesApi.forEntreprise(ent.id),
+          queryKey: ['entreprise-modules', String(ent.id)],
+          queryFn: () => modulesApi.forEntreprise(String(ent.id)),
           staleTime: 30 * 1000,
-          enabled: Boolean(ent.id),
+          enabled: ent.id != null && ent.id !== '',
         }))
       : [],
   });
@@ -47,7 +48,7 @@ export function useEntreprisesWithModules() {
     return list.map((ent, idx) => {
       if (isGlobal) {
         const cat = moduleQueries[idx]?.data;
-        if (Array.isArray(cat)) {
+        if (Array.isArray(cat) && cat.length > 0) {
           return { ...ent, modules_actifs: normalizeModuleList(cat) };
         }
         const rawFallback = Array.isArray(ent.modules_actifs)
@@ -74,9 +75,21 @@ export function useEntreprisesWithModules() {
   const modulesLoading =
     isGlobal && moduleQueries.some((q) => q.isLoading);
 
+  const refetchAll = useMemo(
+    () => async () => {
+      const res = await entreprisesQuery.refetch();
+      if (isGlobal) {
+        await qc.invalidateQueries({ queryKey: ['entreprise-modules'] });
+      }
+      return res;
+    },
+    [entreprisesQuery, isGlobal, qc]
+  );
+
   return {
     ...entreprisesQuery,
     data: enriched,
     isModulesLoading: modulesLoading,
+    refetch: refetchAll,
   };
 }

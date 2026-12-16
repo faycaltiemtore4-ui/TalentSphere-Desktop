@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
+import * as FileSystem from 'expo-file-system/legacy';
 import { Alert } from 'react-native';
 import client from '../services/http/client';
 import { strokesToSvgMarkup } from '../components/ui/SignaturePad';
@@ -8,6 +9,26 @@ import { printHtmlDocument } from './exportReports';
 
 const EMP_CONSENT_KEY = 'talentsphere_emp_consent_v1';
 const INSTALL_PV_KEY = 'talentsphere_install_pv_v1';
+
+function svgToDataUrl(svgMarkup) {
+  const s = String(svgMarkup || '').trim();
+  if (!s) return '';
+  if (s.startsWith('data:image/')) return s;
+  const bytes = utf8Bytes(s);
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i];
+    const b1 = i + 1 < bytes.length ? bytes[i + 1] : 0;
+    const b2 = i + 2 < bytes.length ? bytes[i + 2] : 0;
+    const tri = (b0 << 16) | (b1 << 8) | b2;
+    out += chars[(tri >>> 18) & 63];
+    out += chars[(tri >>> 12) & 63];
+    out += i + 1 < bytes.length ? chars[(tri >>> 6) & 63] : '=';
+    out += i + 2 < bytes.length ? chars[tri & 63] : '=';
+  }
+  return `data:image/svg+xml;base64,${out}`;
+}
 
 export const CLAUSES_VERSION = '2026-12-v1';
 export const CHECKLIST_VERSION = '2026-12-v1';
@@ -207,9 +228,24 @@ export async function getLocalEmployeeConsent(user) {
 export async function fetchEmployeeConsent(user) {
   const local = await getLocalEmployeeConsent(user);
   const empId = user?.employe_id || user?.id;
-  if (!empId) return local;
+  const isSelf = user?.role === 'employe';
+  if (!empId && !isSelf) return local;
   try {
-    const { data } = await client.get(`/api/employes/${empId}/consentement`);
+    let data = null;
+    if (isSelf) {
+      try {
+        const res = await client.get('/api/employes/mon-consentement');
+        data = res.data;
+      } catch {
+        if (empId) {
+          const res = await client.get(`/api/employes/${empId}/consentement`);
+          data = res.data;
+        }
+      }
+    } else if (empId) {
+      const res = await client.get(`/api/employes/${empId}/consentement`);
+      data = res.data;
+    }
     const remote = data?.consentement || (data?.signed_at ? data : null);
     if (remote) {
       const normalized = { ...remote, synced: true };
@@ -230,6 +266,7 @@ export async function saveEmployeeConsent(user, payload) {
   const svgMarkup =
     signatureObj.svgMarkup ||
     strokesToSvgMarkup(signatureObj.strokes || [], signatureObj.width || 320, signatureObj.height || 160);
+  const signatureDataUrl = payload.signature_data_url || svgToDataUrl(svgMarkup);
 
   const canonicalPayload = JSON.stringify({
     type: 'employee_consent',
@@ -240,7 +277,7 @@ export async function saveEmployeeConsent(user, payload) {
     entreprise_nom: payload.entreprise_nom || user?.entreprise_nom || '',
     clauses_acceptees: EMPLOYEE_CONSENT_CLAUSES.map((c) => c.id),
     signed_at: now,
-    signature_digest: sha256HexSync(svgMarkup || ''),
+    signature_digest: sha256HexSync(signatureDataUrl || svgMarkup || ''),
   });
   const integrityHash = sha256HexSync(canonicalPayload);
 
@@ -254,6 +291,7 @@ export async function saveEmployeeConsent(user, payload) {
     clauses_version: CLAUSES_VERSION,
     clauses_acceptees: EMPLOYEE_CONSENT_CLAUSES.map((c) => c.id),
     accepte: true,
+    signature_data_url: signatureDataUrl,
     signature: {
       strokes: signatureObj.strokes || [],
       width: signatureObj.width || 320,
@@ -275,14 +313,24 @@ export async function saveEmployeeConsent(user, payload) {
   let synced = false;
   if (empId) {
     try {
-      const { data } = await client.post(`/api/employes/${empId}/consentement`, record);
+      const { data } = await client.post(`/api/employes/${empId}/consentement`, {
+        nom_complet: record.nom_complet,
+        clauses_version: record.clauses_version,
+        clauses_acceptees: record.clauses_acceptees,
+        signature_data_url: record.signature_data_url,
+        platform: 'mobile',
+      });
+      const srv = data?.consentement || data;
       synced = true;
       record.synced = true;
-      if (data?.consentement?.integrity_hash) {
-        record.integrity_hash = data.consentement.integrity_hash;
+      if (srv?.integrity_hash) {
+        record.integrity_hash = srv.integrity_hash;
       }
-      if (data?.consentement?.signed_at) {
-        record.signed_at = data.consentement.signed_at;
+      if (srv?.signed_at) {
+        record.signed_at = srv.signed_at;
+      }
+      if (srv?.id) {
+        record.id = srv.id;
       }
       map[key] = record;
       await writeConsentMap(map);
@@ -297,9 +345,11 @@ function buildEmployeeConsentHtml(record) {
   const signedDate = record.signed_at
     ? new Date(record.signed_at).toLocaleString('fr-FR')
     : new Date().toLocaleString('fr-FR');
-  const svgHtml =
-    record.signature?.svgMarkup ||
-    strokesToSvgMarkup(record.signature?.strokes || [], record.signature?.width || 320, record.signature?.height || 160);
+  const svgHtml = strokesToSvgMarkup(
+    record.signature?.strokes || [],
+    record.signature?.width || 320,
+    record.signature?.height || 160
+  );
 
   const clausesHtml = EMPLOYEE_CONSENT_CLAUSES.map(
     (c, idx) =>
@@ -341,8 +391,9 @@ function buildEmployeeConsentHtml(record) {
 export async function exportEmployeeConsentPDF(record) {
   if (!record) return;
   const html = buildEmployeeConsentHtml(record);
+  let uri = null;
   try {
-    const { uri } = await Print.printToFileAsync({ html });
+    ({ uri } = await Print.printToFileAsync({ html }));
     if (await Sharing.isAvailableAsync()) {
       await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Consentement employé' });
     } else {
@@ -350,6 +401,10 @@ export async function exportEmployeeConsentPDF(record) {
     }
   } catch (e) {
     Alert.alert('Erreur PDF', e.message || 'Impossible de générer le PDF');
+  } finally {
+    if (uri) {
+      FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+    }
   }
 }
 
@@ -402,11 +457,31 @@ export async function fetchInstallationPvs(entrepriseId = '') {
     : local;
 }
 
+export async function fetchInstallationCriteria() {
+  try {
+    const { data } = await client.get('/api/installations/criteres');
+    const items = Array.isArray(data) ? data : data?.criteres || data?.items || [];
+    if (items.length > 0) {
+      return items
+        .map((c, idx) => ({
+          id: c.id || c.code || `crit_${idx}`,
+          label: c.label || c.libelle || c.nom || '',
+          required: Boolean(c.required ?? c.obligatoire),
+        }))
+        .filter((c) => c.label);
+    }
+  } catch {
+    // Fallback to built-in checklist items
+  }
+  return INSTALLATION_CHECKLIST_ITEMS;
+}
+
 export async function saveInstallationPv(payload) {
   const sigObj = payload.signature || {};
   const svgMarkup =
     sigObj.svgMarkup ||
     strokesToSvgMarkup(sigObj.strokes || [], sigObj.width || 320, sigObj.height || 160);
+  const signatureDataUrl = payload.signature_data_url || svgToDataUrl(svgMarkup);
   const signedAt = payload.signed_at || new Date().toISOString();
   const id = payload.id || `pv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
@@ -422,7 +497,7 @@ export async function saveInstallationPv(payload) {
     checklist: payload.checklist || {},
     commentaires: payload.commentaires || '',
     signed_at: signedAt,
-    signature_digest: sha256HexSync(svgMarkup || ''),
+    signature_digest: sha256HexSync(signatureDataUrl || svgMarkup || ''),
   });
   const integrityHash = sha256HexSync(canonicalPayload);
 
@@ -440,6 +515,7 @@ export async function saveInstallationPv(payload) {
     checklist_version: CHECKLIST_VERSION,
     checklist: payload.checklist || {},
     commentaires: payload.commentaires || '',
+    signature_data_url: signatureDataUrl,
     signature: {
       strokes: sigObj.strokes || [],
       width: sigObj.width || 320,
@@ -459,10 +535,17 @@ export async function saveInstallationPv(payload) {
   let synced = false;
   try {
     const { data } = await client.post('/api/installations-pv', record);
+    const srv = data?.pv || data;
     synced = true;
     record.synced = true;
-    if (data?.pv?.integrity_hash) {
-      record.integrity_hash = data.pv.integrity_hash;
+    if (srv?.integrity_hash) {
+      record.integrity_hash = srv.integrity_hash;
+    }
+    if (srv?.signed_at) {
+      record.signed_at = srv.signed_at;
+    }
+    if (srv?.id) {
+      record.id = srv.id;
     }
     next = [record, ...current.filter((x) => String(x.id) !== String(record.id))];
     await writeLocalInstallationPvs(next);
@@ -479,52 +562,66 @@ export async function syncPendingComplianceRecords(user) {
 
   try {
     const consentMap = await readConsentMap();
-    let consentChanged = false;
-    for (const [key, rec] of Object.entries(consentMap)) {
-      if (!rec || rec.synced === true) continue;
-      const empId = rec.employe_id || rec.user_id || user?.employe_id || user?.id;
-      if (!empId) continue;
-      try {
-        await client.post(`/api/employes/${empId}/consentement`, rec);
-        consentMap[key] = { ...rec, synced: true };
-        consentChanged = true;
-        consentsSynced += 1;
-      } catch (err) {
-        if (err?.status === 409) {
+    const pendingConsents = Object.entries(consentMap).filter(([, rec]) => rec && rec.synced !== true);
+    if (pendingConsents.length > 0) {
+      let consentChanged = false;
+      for (const [key, rec] of pendingConsents) {
+        const empId = rec.employe_id || rec.user_id || user?.employe_id || user?.id;
+        if (!empId) continue;
+        try {
+          await client.post(`/api/employes/${empId}/consentement`, {
+            nom_complet: rec.nom_complet,
+            clauses_version: rec.clauses_version || CLAUSES_VERSION,
+            clauses_acceptees: rec.clauses_acceptees || EMPLOYEE_CONSENT_CLAUSES.map((c) => c.id),
+            signature_data_url: rec.signature_data_url || svgToDataUrl(rec.signature?.svgMarkup || ''),
+            platform: 'mobile',
+          });
           consentMap[key] = { ...rec, synced: true };
           consentChanged = true;
+          consentsSynced += 1;
+        } catch (err) {
+          if (err?.status === 409) {
+            consentMap[key] = { ...rec, synced: true };
+            consentChanged = true;
+          }
         }
       }
+      if (consentChanged) await writeConsentMap(consentMap);
     }
-    if (consentChanged) await writeConsentMap(consentMap);
   } catch {
     // ignore sync errors
   }
 
   try {
     const pvList = await getLocalInstallationPvs();
-    let pvChanged = false;
-    const updatedPvs = [];
-    for (const pv of pvList) {
-      if (!pv || pv.synced === true) {
-        updatedPvs.push(pv);
-        continue;
-      }
-      try {
-        await client.post('/api/installations-pv', pv);
-        updatedPvs.push({ ...pv, synced: true });
-        pvChanged = true;
-        pvsSynced += 1;
-      } catch (err) {
-        if (err?.status === 409) {
+    if (pvList.some((pv) => pv && pv.synced !== true)) {
+      let pvChanged = false;
+      const updatedPvs = [];
+      for (let idx = 0; idx < pvList.length; idx += 1) {
+        const pv = pvList[idx];
+        if (!pv || pv.synced === true) {
+          updatedPvs.push(pv);
+          continue;
+        }
+        try {
+          await client.post('/api/installations-pv', {
+            ...pv,
+            signature_data_url: pv.signature_data_url || svgToDataUrl(pv.signature?.svgMarkup || ''),
+          });
           updatedPvs.push({ ...pv, synced: true });
           pvChanged = true;
-        } else {
-          updatedPvs.push(pv);
+          pvsSynced += 1;
+        } catch (err) {
+          if (err?.status === 409) {
+            updatedPvs.push({ ...pv, synced: true });
+            pvChanged = true;
+          } else {
+            updatedPvs.push(pv);
+          }
         }
       }
+      if (pvChanged) await writeLocalInstallationPvs(updatedPvs);
     }
-    if (pvChanged) await writeLocalInstallationPvs(updatedPvs);
   } catch {
     // ignore sync errors
   }
@@ -536,9 +633,11 @@ function buildInstallationPvHtml(pv) {
   const dateStr = pv.signed_at
     ? new Date(pv.signed_at).toLocaleString('fr-FR')
     : new Date().toLocaleString('fr-FR');
-  const svgHtml =
-    pv.signature?.svgMarkup ||
-    strokesToSvgMarkup(pv.signature?.strokes || [], pv.signature?.width || 320, pv.signature?.height || 160);
+  const svgHtml = strokesToSvgMarkup(
+    pv.signature?.strokes || [],
+    pv.signature?.width || 320,
+    pv.signature?.height || 160
+  );
 
   const rowsHtml = INSTALLATION_CHECKLIST_ITEMS.map((item) => {
     const ok = Boolean(pv.checklist?.[item.id]);
@@ -586,8 +685,9 @@ function buildInstallationPvHtml(pv) {
 export async function exportInstallationPvPDF(pv) {
   if (!pv) return;
   const html = buildInstallationPvHtml(pv);
+  let uri = null;
   try {
-    const { uri } = await Print.printToFileAsync({ html });
+    ({ uri } = await Print.printToFileAsync({ html }));
     if (await Sharing.isAvailableAsync()) {
       await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: "PV d'installation" });
     } else {
@@ -595,6 +695,10 @@ export async function exportInstallationPvPDF(pv) {
     }
   } catch (e) {
     Alert.alert('Erreur PDF', e.message || 'Impossible de générer le PDF');
+  } finally {
+    if (uri) {
+      FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+    }
   }
 }
 

@@ -130,7 +130,7 @@ const getSlides = () => [
 ];
 
 export default function OnboardingScreen({ onFinish }) {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
 
   const slides = getSlides();
   const [step, setStep] = useState(0);
@@ -365,4 +365,3 @@ const makeSForTheme = () => StyleSheet.create({
   },
   nextText: { color: '#fff', fontSize: 15, fontWeight: '700' },
 });
-let s = makeSForTheme();

@@ -82,7 +82,9 @@ export function computeHoraireMetrics(horaire) {
 
 export function resolveEmployeePayroll(emp = {}, localPayroll = null, horaire = null) {
   const mode =
+    emp?.type_remuneration ||
     emp?.mode_remuneration ||
+    localPayroll?.type_remuneration ||
     localPayroll?.mode_remuneration ||
     '';
   const salaireBase = Number(

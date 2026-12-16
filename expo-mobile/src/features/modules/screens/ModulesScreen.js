@@ -32,6 +32,7 @@ function mapDeviceTypeToModule(typeAppareil) {
 }
 
 function EntrepriseModules({ entreprise, deviceCountsByMod }) {
+  const s = useThemeStyles(makeSForTheme);
   const { data: catalogue = [], isLoading, error } = useEntrepriseModules(entreprise.id);
   const toggle = useToggleModule(entreprise.id);
 
@@ -118,7 +119,7 @@ function EntrepriseModules({ entreprise, deviceCountsByMod }) {
 }
 
 export default function ModulesScreen() {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
 
   const { data = [], isLoading, error, refetch, isRefetching } = useEntreprisesWithModules();
   const [search, setSearch] = useState('');
@@ -141,7 +142,7 @@ export default function ModulesScreen() {
       const entId = String(p.entreprise_id || '');
       if (!entId) continue;
       if (!map[entId]) map[entId] = {};
-      const code = mapDeviceTypeToModule(p.type_appareil);
+      const code = mapDeviceTypeToModule(p.device_type || p.type_appareil);
       map[entId][code] = (map[entId][code] || 0) + 1;
     }
     return map;
@@ -318,4 +319,3 @@ const makeSForTheme = () => StyleSheet.create({
   muted: { fontSize: 13, color: colors.textMuted },
   errorText: { fontSize: 13, color: colors.danger },
 });
-let s = makeSForTheme();

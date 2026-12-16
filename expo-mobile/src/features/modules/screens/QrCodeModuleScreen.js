@@ -9,6 +9,7 @@ import {
   Alert,
   RefreshControl,
   AppState,
+  Platform,
   useWindowDimensions,
 } from 'react-native';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -26,8 +27,17 @@ import { normalizeModuleList } from '../../../modules/registry';
 import { useScope, useResolvedEntId } from '../../../context/ScopeContext';
 import ModuleScopeBar from '../../../components/ModuleScopeBar';
 import QrCameraScannerModal from '../../../components/QrCameraScannerModal';
+import PairedPointagesTable from '../../../components/PairedPointagesTable';
+import {
+  pairPointagesIntoSessions,
+  sortPairedSessions,
+} from '../../../utils/pointagePairing';
 import { generateQrMatrix } from '../../../utils/qrMatrix';
 import {
+  DEFAULT_PUBLIC_QR_URL,
+  getPublicQrBaseUrl,
+  setPublicQrBaseUrl,
+  buildUniversalQrUrl,
   getOrCreateDeviceId,
   getMobilePosition,
   haversineDistanceMeters,
@@ -39,6 +49,7 @@ import {
   getOfflineClockQueue,
   enqueueOfflineClock,
   removeOfflineClockById,
+  generateClockEventId,
 } from '../../../utils/deviceGeo';
 import Card from '../../../components/ui/Card';
 import Badge from '../../../components/ui/Badge';
@@ -51,15 +62,18 @@ import { spacing, radius } from '../../../theme/spacing';
 import { useThemeStyles } from '../../../theme/useThemeStyles';
 
 function buildQrSvgMarkup(payload, width = 280) {
-  const matrix = generateQrMatrix(payload);
-  const size = matrix ? matrix.length : 0;
+  let matrix = [];
+  try {
+    matrix = generateQrMatrix(payload) || [];
+  } catch {
+    matrix = [];
+  }
+  const size = matrix.length;
   const rects = [];
-  if (matrix) {
-    for (let r = 0; r < size; r += 1) {
-      for (let c = 0; c < size; c += 1) {
-        if (matrix[r][c]) {
-          rects.push(`<rect x="${c + 4}" y="${r + 4}" width="1" height="1" fill="#111827"/>`);
-        }
+  for (let r = 0; r < size; r += 1) {
+    for (let c = 0; c < size; c += 1) {
+      if (matrix[r][c]) {
+        rects.push(`<rect x="${c + 4}" y="${r + 4}" width="1" height="1" fill="#111827"/>`);
       }
     }
   }
@@ -91,8 +105,9 @@ function isTodayClock(raw) {
   );
 }
 
-function buildSitePosterHtml({ entrepriseNom, site, payload }) {
-  const svg = buildQrSvgMarkup(payload, 280);
+function buildSitePosterHtml({ entrepriseNom, site, payload, publicBaseUrl }) {
+  const qrContent = buildUniversalQrUrl(payload, publicBaseUrl) || payload;
+  const svg = buildQrSvgMarkup(qrContent, 280);
   return `
     <!DOCTYPE html>
     <html>
@@ -107,7 +122,7 @@ function buildSitePosterHtml({ entrepriseNom, site, payload }) {
           .addr { font-size: 13px; color: #64748B; margin-bottom: 24px; }
           .box { display: inline-block; padding: 18px; border: 2px solid #E2E8F0; border-radius: 16px; background: #fff; margin-bottom: 24px; }
           .hint { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
-          .meta { font-size: 12px; color: #64748B; margin-top: 6px; }
+          .meta { font-size: 11px; color: #64748B; margin-top: 6px; word-break: break-all; }
         </style>
       </head>
       <body>
@@ -116,25 +131,27 @@ function buildSitePosterHtml({ entrepriseNom, site, payload }) {
         <div class="site">${escapeHtml(site.nom || 'Site')}</div>
         ${site.adresse || site.ville ? `<div class="addr">${escapeHtml(site.adresse || site.ville)}</div>` : '<div class="addr"></div>'}
         <div class="box">${svg}</div>
-        <div class="hint">Scannez ce QR Code avec l’application TalentSphere Mobile (onglet Pointer)</div>
+        <div class="hint">Scannez avec Google Lens, la caméra du téléphone ou l’application employé</div>
+        <div class="meta">Lien direct : ${escapeHtml(qrContent)}</div>
         <div class="meta">Code secours : ${escapeHtml(payload)}</div>
       </body>
     </html>
   `;
 }
 
-async function exportSitePosterPdfMobile({ entrepriseNom, site, payload }) {
-  const html = buildSitePosterHtml({ entrepriseNom, site, payload });
+async function exportSitePosterPdfMobile({ entrepriseNom, site, payload, publicBaseUrl }) {
+  const html = buildSitePosterHtml({ entrepriseNom, site, payload, publicBaseUrl });
   await exportHtmlToPDF({ html, filename: `affiche-qr-${site.id || 'site'}.pdf` });
 }
 
-async function printSitePosterMobile({ entrepriseNom, site, payload }) {
-  const html = buildSitePosterHtml({ entrepriseNom, site, payload });
+async function printSitePosterMobile({ entrepriseNom, site, payload, publicBaseUrl }) {
+  const html = buildSitePosterHtml({ entrepriseNom, site, payload, publicBaseUrl });
   await printHtmlDocument(html);
 }
 
-function buildEmployeeEnrollHtml({ entrepriseNom, emp, payload }) {
-  const svg = buildQrSvgMarkup(payload, 260);
+function buildEmployeeEnrollHtml({ entrepriseNom, emp, payload, publicBaseUrl }) {
+  const qrContent = buildUniversalQrUrl(payload, publicBaseUrl) || payload;
+  const svg = buildQrSvgMarkup(qrContent, 260);
   const fullName = [emp?.prenom, emp?.nom].filter(Boolean).join(' ') || `Employé #${emp?.id || ''}`;
   const subParts = [emp?.matricule ? `Matricule : ${emp.matricule}` : null, emp?.poste || null].filter(Boolean);
   return `
@@ -160,26 +177,40 @@ function buildEmployeeEnrollHtml({ entrepriseNom, emp, payload }) {
         <div class="emp">${escapeHtml(fullName)}</div>
         ${subParts.length > 0 ? `<div class="sub">${escapeHtml(subParts.join(' • '))}</div>` : '<div class="sub"></div>'}
         <div class="box">${svg}</div>
-        <div class="hint">Scannez ce QR personnel dans TalentSphere Mobile : Pointer → Lier mon appareil</div>
+        <div class="hint">Scannez ce QR personnel avec Google Lens, la caméra du téléphone ou l’app employé</div>
+        <div class="meta">Lien direct : ${escapeHtml(qrContent)}</div>
         <div class="meta">Code secours : ${escapeHtml(payload)}</div>
       </body>
     </html>
   `;
 }
 
-async function exportEmployeeEnrollPdfMobile({ entrepriseNom, emp, payload }) {
-  const html = buildEmployeeEnrollHtml({ entrepriseNom, emp, payload });
+async function exportEmployeeEnrollPdfMobile({ entrepriseNom, emp, payload, publicBaseUrl }) {
+  const html = buildEmployeeEnrollHtml({ entrepriseNom, emp, payload, publicBaseUrl });
   await exportHtmlToPDF({ html, filename: `qr-enrolement-${emp?.id || 'employe'}.pdf` });
 }
 
-async function printEmployeeEnrollMobile({ entrepriseNom, emp, payload }) {
-  const html = buildEmployeeEnrollHtml({ entrepriseNom, emp, payload });
+async function printEmployeeEnrollMobile({ entrepriseNom, emp, payload, publicBaseUrl }) {
+  const html = buildEmployeeEnrollHtml({ entrepriseNom, emp, payload, publicBaseUrl });
   await printHtmlDocument(html);
 }
 
 function QrMatrixMobile({ value, targetSize = 132 }) {
-  const matrix = useMemo(() => generateQrMatrix(value), [value]);
-  if (!matrix || matrix.length === 0) return null;
+  const s = useThemeStyles(makeSForTheme);
+  const matrix = useMemo(() => {
+    try {
+      return generateQrMatrix(value);
+    } catch {
+      return null;
+    }
+  }, [value]);
+  if (!matrix || matrix.length === 0) {
+    return (
+      <Text style={{ fontSize: 11, color: colors.dangerText, textAlign: 'center' }}>
+        Contenu QR trop long
+      </Text>
+    );
+  }
   const cellSize = Math.max(3, Math.floor(targetSize / (matrix.length + 8)));
 
   return (
@@ -203,7 +234,7 @@ function QrMatrixMobile({ value, targetSize = 132 }) {
 }
 
 export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateAdmin }) {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
 
   const qc = useQueryClient();
   const { user, modules: sessionModules = [], refreshProfile } = useAuth();
@@ -215,7 +246,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
   const { width } = useWindowDimensions();
   const siteQrSize = width < 380 ? 104 : 120;
   const isEmployee = user?.role === ROLES.EMPLOYE;
-  const employeeSelfId = user?.employe_id ?? user?.employee_id ?? null;
+  const employeeSelfId = user?.employe_id ?? user?.employee_id ?? user?.employe?.id ?? null;
   const isGlobal = [ROLES.SUPERADMIN, ROLES.TECHNICIEN].includes(user?.role);
   const { selectedSiteId, selectedDeptId, selectSite } = useScope();
 
@@ -246,6 +277,9 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
   const [offlineQueue, setOfflineQueue] = useState([]);
   const [syncingOffline, setSyncingOffline] = useState(false);
   const [checkingLocation, setCheckingLocation] = useState(false);
+  const [publicQrUrl, setPublicQrUrlState] = useState(DEFAULT_PUBLIC_QR_URL);
+  const [recentSortKey, setRecentSortKey] = useState('date');
+  const [recentSortDir, setRecentSortDir] = useState('desc');
 
   const enrolledMatchesEnt = Boolean(
     enrolledInfo &&
@@ -262,6 +296,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
     getOrCreateDeviceId().then(setDeviceId);
     getEnrolledMobileInfo().then(setEnrolledInfo);
     getOfflineClockQueue().then(setOfflineQueue);
+    getPublicQrBaseUrl().then(setPublicQrUrlState);
   }, []);
 
   useEffect(() => {
@@ -269,13 +304,17 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
     let cancelled = false;
     (async () => {
       try {
-        const userDev = user?.mobile_device_id || user?.device_id;
+        const userDev =
+          user?.mobile_device_id || user?.employe?.mobile_device_id || user?.device_id;
         if (userDev && String(userDev) === String(deviceId) && employeeSelfId) {
           const restored = {
             employe_id: employeeSelfId,
-            entreprise_id: user?.entreprise_id || targetEntId,
-            matricule: user?.matricule || '',
-            nom: [user?.employe_prenom, user?.employe_nom].filter(Boolean).join(' '),
+            entreprise_id: user?.employe?.entreprise_id || user?.entreprise_id || targetEntId,
+            matricule: user?.employe?.matricule || user?.matricule || '',
+            nom:
+              [user?.employe?.prenom || user?.employe_prenom, user?.employe?.nom || user?.employe_nom]
+                .filter(Boolean)
+                .join(' '),
             device_id: deviceId,
             enrolled_at: new Date().toISOString(),
           };
@@ -330,7 +369,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
       try {
         const res = await pointagesApi.list({
           methode: 'qrcode',
-          limit: 10,
+          limit: 100,
           ...(targetEntId ? { entreprise_id: targetEntId } : {}),
           ...(resolvedEmployeId ? { employe_id: resolvedEmployeId } : {}),
         });
@@ -612,6 +651,13 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
       if (!code) return;
 
       const parsed = parseQrPayload(code);
+      if (parsed.expired) {
+        Alert.alert(
+          'QR Code expiré',
+          'Ce QR Code signé a expiré. Demandez au RH ou rafraîchissez le QR Code.'
+        );
+        return;
+      }
       if (parsed.entreprise_id && targetEntId && String(parsed.entreprise_id) !== String(targetEntId)) {
         Alert.alert(
           'Entreprise différente',
@@ -620,7 +666,7 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
         return;
       }
 
-      setScannedQrValue(code);
+      setScannedQrValue(parsed.raw || code);
 
       if (parsed.kind === 'enroll') {
         if (!parsed.employe_id) {
@@ -634,7 +680,8 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
           saveLocal: true,
           payload: {
             device_id: deviceId,
-            qr_token: code,
+            qr_token: parsed.raw || code,
+            platform: Platform.OS === 'ios' ? 'ios' : 'android',
             entreprise_id: parsed.entreprise_id || targetEntId || undefined,
           },
         });
@@ -675,6 +722,9 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
   const validateScannedQr = useCallback(
     (rawCode) => {
       const parsed = parseQrPayload(rawCode);
+      if (parsed.expired) {
+        return 'Ce QR Code signé a expiré. Demandez au RH de le régénérer.';
+      }
       if (!parsed.valid || parsed.kind === 'unknown') {
         return "Ce QR Code n'est pas un QR TalentSphere valide.";
       }
@@ -724,6 +774,9 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
 
   const handleSubmitPointer = async () => {
     if (isEnrollQr) {
+      if (parsedQr.expired) {
+        return Alert.alert('QR Code expiré', 'Ce QR Code signé a expiré.');
+      }
       if (!parsedQr.employe_id) {
         return Alert.alert('Erreur', "QR Code d'enrôlement invalide.");
       }
@@ -734,7 +787,8 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
         saveLocal: true,
         payload: {
           device_id: deviceId,
-          qr_token: scannedQrValue.trim(),
+          qr_token: parsedQr.raw || scannedQrValue.trim(),
+          platform: Platform.OS === 'ios' ? 'ios' : 'android',
           entreprise_id: parsedQr.entreprise_id || targetEntId || undefined,
         },
       });
@@ -774,12 +828,25 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
         }
       }
 
+      let qrTokenToSend = parsedQr.raw || scannedQrValue.trim();
+      if (!qrTokenToSend) {
+        try {
+          const signedRes = await pointeusesApi.getSiteQrToken(matchedSite.id);
+          qrTokenToSend = signedRes?.qr_token || '';
+        } catch {
+          qrTokenToSend = '';
+        }
+      }
+      if (!qrTokenToSend) qrTokenToSend = buildSiteQrPayload(matchedSite);
+
       clockMutation.mutate({
+        methode: 'qrcode',
         site_id: matchedSite.id,
         employe_id: resolvedEmployeId,
-        qr_token: scannedQrValue.trim() || buildSiteQrPayload(matchedSite),
+        qr_token: qrTokenToSend,
         device_id: deviceId,
         type_pointage: typePointage,
+        event_id: generateClockEventId(),
         latitude: pos.latitude,
         longitude: pos.longitude,
         accuracy: pos.accuracy,
@@ -822,7 +889,8 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
     ? sites.filter((st) => String(st.id) === String(selectedSiteId))
     : sites;
 
-  const boundDeviceId = user?.mobile_device_id || user?.device_id || null;
+  const boundDeviceId =
+    user?.mobile_device_id || user?.employe?.mobile_device_id || user?.device_id || null;
   const deviceMismatch = Boolean(
     isEmployee &&
       boundDeviceId &&
@@ -832,7 +900,16 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
       !enrolledInfo
   );
 
-  const recentClocks = (recentClocksQuery.data || []).slice(0, 5);
+  const recentPaired = sortPairedSessions(
+    pairPointagesIntoSessions(recentClocksQuery.data || []),
+    recentSortKey,
+    recentSortDir
+  ).slice(0, 12);
+
+  const handlePublicQrUrlChange = (val) => {
+    setPublicQrUrlState(val);
+    setPublicQrBaseUrl(val);
+  };
 
   return (
     <ScrollView
@@ -855,78 +932,37 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
       {activeTab === 'sites_qr' && (
         <>
           <Text style={[s.muted, { marginBottom: 10 }]}>
-            QR quotidien du site : chaque employé déjà inscrit le scanne avec sa caméra via HTTP sans consommer de minutes MQTT.
+            QR quotidien signé du site : scannable avec Google Lens, la caméra du téléphone ou l&apos;application employé (sans consommer de minutes MQTT).
           </Text>
+          <Card>
+            <Text style={s.label}>Lien Web universel encodé dans les QR Codes</Text>
+            <TextInput
+              style={[s.input, { marginBottom: 4 }]}
+              value={publicQrUrl}
+              onChangeText={handlePublicQrUrlChange}
+              placeholder="https://tangaflow.com"
+              placeholderTextColor={colors.textMuted}
+              autoCapitalize="none"
+              keyboardType="url"
+            />
+            <Text style={s.muted}>
+              Permet aux employés de scanner avec Google Lens ou l&apos;appareil photo standard.
+            </Text>
+          </Card>
           {sitesQuery.isLoading ? (
             <Loading />
           ) : displayedSites.length === 0 ? (
             <EmptyState message="Aucun site configuré" />
           ) : (
-            displayedSites.map((site) => {
-              const payload = buildSiteQrPayload(site);
-              return (
-                <Card key={site.id}>
-                  <View style={s.qrRow}>
-                    <QrMatrixMobile value={payload} targetSize={siteQrSize} />
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={s.title}>{site.nom}</Text>
-                      <Text style={s.muted}>{site.adresse || site.ville || 'Site'}</Text>
-                      <View style={{ marginTop: 6, flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
-                        <Badge label="QR Code actif" tone="success" />
-                        {!(
-                          site.latitude != null &&
-                          site.longitude != null &&
-                          site.latitude !== '' &&
-                          site.longitude !== '' &&
-                          Number.isFinite(Number(site.latitude)) &&
-                          Number.isFinite(Number(site.longitude))
-                        ) && <Badge label="GPS non configuré" tone="warning" />}
-                      </View>
-                      <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
-                        <TouchableOpacity
-                          style={[s.copyBtn, { marginTop: 0, backgroundColor: colors.teal, borderColor: colors.teal }]}
-                          onPress={() =>
-                            exportSitePosterPdfMobile({
-                              entrepriseNom,
-                              site,
-                              payload,
-                            })
-                          }
-                        >
-                          <Ionicons name="document-outline" size={14} color="#fff" />
-                          <Text style={[s.copyText, { color: '#fff' }]}>Affiche PDF</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                          style={[s.copyBtn, { marginTop: 0, backgroundColor: colors.tealSoft, borderColor: colors.tealBorder }]}
-                          onPress={() =>
-                            printSitePosterMobile({
-                              entrepriseNom,
-                              site,
-                              payload,
-                            })
-                          }
-                        >
-                          <Ionicons name="print-outline" size={14} color={colors.tealText} />
-                          <Text style={[s.copyText, { color: colors.tealText }]}>Imprimer</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                          style={[s.copyBtn, { marginTop: 0 }]}
-                          onPress={async () => {
-                            await Clipboard.setStringAsync(payload);
-                            Alert.alert('Copié', 'Code QR de secours copié');
-                          }}
-                        >
-                          <Ionicons name="copy-outline" size={14} color={colors.text} />
-                          <Text style={s.copyText}>Copier code</Text>
-                        </TouchableOpacity>
-                      </View>
-                    </View>
-                  </View>
-                </Card>
-              );
-            })
+            displayedSites.map((site) => (
+              <SiteQrCardMobile
+                key={site.id}
+                site={site}
+                entrepriseNom={entrepriseNom}
+                siteQrSize={siteQrSize}
+                publicBaseUrl={publicQrUrl}
+              />
+            ))
           )}
         </>
       )}
@@ -939,6 +975,8 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
           selectedDeptId={selectedDeptId}
           allowedSiteSet={allowedSiteSet}
           deviceId={deviceId}
+          publicBaseUrl={publicQrUrl}
+          onPublicBaseUrlChange={handlePublicQrUrlChange}
           enrollMutation={enrollMobileMutation}
           unlinkMutation={unlinkMobileMutation}
         />
@@ -1187,40 +1225,28 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
           )}
 
           <Card>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 }}>
               <Ionicons name="time-outline" size={16} color={colors.teal} />
-              <Text style={[s.title, { fontSize: 14.5 }]}>Derniers pointages QR</Text>
+              <Text style={[s.title, { fontSize: 14.5 }]}>Derniers pointages QR (Entrée / Sortie)</Text>
             </View>
             {recentClocksQuery.isLoading ? (
               <Text style={s.muted}>Chargement...</Text>
-            ) : recentClocks.length === 0 ? (
-              <Text style={s.muted}>Aucun pointage QR récent enregistré.</Text>
             ) : (
-              recentClocks.map((pt, idx) => {
-                const empName =
-                  [pt.employe_prenom || pt.employe?.prenom, pt.employe_nom || pt.employe?.nom]
-                    .filter(Boolean)
-                    .join(' ') || `Employé #${pt.employe_id}`;
-                const isSortie = String(pt.type_pointage || pt.type || '').toLowerCase() === 'sortie';
-                const isLate = Boolean(pt.en_retard || pt.retard_minutes > 0 || pt.statut_presence === 'retard');
-                return (
-                  <View key={pt.id || idx} style={s.recentRow}>
-                    <View style={{ flex: 1, minWidth: 0, marginRight: 8 }}>
-                      <Text style={{ fontSize: 13.5, fontWeight: '600', color: colors.text }}>
-                        {empName}
-                      </Text>
-                      <Text style={s.muted}>
-                        {pt.site_nom || matchedSite?.nom || 'Site'} •{' '}
-                        {formatClockTime(pt.date_heure || pt.horodatage || pt.date || pt.created_at)}
-                      </Text>
-                    </View>
-                    <View style={{ flexDirection: 'row', gap: 6, flexShrink: 0 }}>
-                      {isLate && <Badge label="Retard" tone="warning" />}
-                      <Badge label={isSortie ? 'Sortie' : 'Entrée'} tone={isSortie ? 'neutral' : 'success'} />
-                    </View>
-                  </View>
-                );
-              })
+              <PairedPointagesTable
+                sessions={recentPaired}
+                showEmployee={!isEmployee}
+                sortKey={recentSortKey}
+                sortDir={recentSortDir}
+                onSortChange={(key) => {
+                  if (recentSortKey === key) {
+                    setRecentSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
+                  } else {
+                    setRecentSortKey(key);
+                    setRecentSortDir('desc');
+                  }
+                }}
+                emptyMessage="Aucun pointage QR récent enregistré."
+              />
             )}
           </Card>
         </>
@@ -1255,9 +1281,12 @@ function EmployeeMobileEnrollSection({
   selectedDeptId,
   allowedSiteSet,
   deviceId,
+  publicBaseUrl,
+  onPublicBaseUrlChange,
   enrollMutation,
   unlinkMutation,
 }) {
+  const s = useThemeStyles(makeSForTheme);
   const { width } = useWindowDimensions();
   const empQrSize = width < 380 ? 110 : 128;
   const [empSearch, setEmpSearch] = useState('');
@@ -1275,7 +1304,7 @@ function EmployeeMobileEnrollSection({
         entreprise_id: targetEntId || undefined,
         site_id: selectedSiteId || undefined,
         departement_id: selectedDeptId || undefined,
-        limit: 200,
+        limit: 500,
       }),
     enabled: Boolean(targetEntId),
   });
@@ -1307,7 +1336,20 @@ function EmployeeMobileEnrollSection({
     return hay.includes(q);
   });
 
-  const empQrPayload = selectedEmp ? buildEmployeeEnrollQrPayload(selectedEmp, targetEntId) : '';
+  const selectedEmpQrQuery = useQuery({
+    queryKey: ['emp-qr-token', selectedEmp?.id],
+    queryFn: () => employesApi.getQrToken(selectedEmp.id),
+    enabled: Boolean(selectedEmp?.id),
+    staleTime: 60 * 60 * 1000,
+  });
+
+  const empQrPayload = selectedEmp
+    ? selectedEmpQrQuery.data?.qr_token || buildEmployeeEnrollQrPayload(selectedEmp, targetEntId)
+    : '';
+  const empUniversalQr = empQrPayload
+    ? buildUniversalQrUrl(empQrPayload, publicBaseUrl) || empQrPayload
+    : '';
+  const empQrExpiresAt = selectedEmpQrQuery.data?.expires_at || null;
 
   const confirmUnlinkEmp = (emp) => {
     Alert.alert(
@@ -1327,8 +1369,21 @@ function EmployeeMobileEnrollSection({
   return (
     <View>
       <Text style={[s.muted, { marginBottom: 10 }]}>
-        Sélectionnez un employé pour afficher son QR Code personnel scannable depuis son application (Pointer → Scanner mon QR d&apos;inscription).
+        Sélectionnez un employé pour afficher son QR Code personnel universel (scannable avec Google Lens, la caméra du téléphone ou l&apos;application employé).
       </Text>
+
+      <Card>
+        <Text style={s.label}>Lien Web universel encodé dans le QR</Text>
+        <TextInput
+          style={[s.input, { marginBottom: 0 }]}
+          value={publicBaseUrl}
+          onChangeText={onPublicBaseUrlChange}
+          placeholder="https://tangaflow.com"
+          placeholderTextColor={colors.textMuted}
+          autoCapitalize="none"
+          keyboardType="url"
+        />
+      </Card>
 
       <TextInput
         style={s.input}
@@ -1393,14 +1448,19 @@ function EmployeeMobileEnrollSection({
               {isSelected && (
                 <View style={s.enrollDetail}>
                   <View style={s.qrRow}>
-                    <QrMatrixMobile value={empQrPayload} targetSize={empQrSize} />
+                    <QrMatrixMobile value={empUniversalQr} targetSize={empQrSize} />
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Text style={{ fontSize: 13, fontWeight: '700', color: colors.teal }}>
                         QR Code personnel à scanner
                       </Text>
                       <Text style={s.muted}>
-                        L&apos;employé scanne ce QR Code avec son smartphone pour s&apos;inscrire.
+                        L&apos;employé scanne ce QR Code avec Google Lens, sa caméra ou l&apos;app TalentSphere pour s&apos;inscrire.
                       </Text>
+                      {empQrExpiresAt && (
+                        <Text style={{ fontSize: 11, color: colors.tealText, marginTop: 3 }}>
+                          Jeton signé exp. {formatClockTime(empQrExpiresAt)}
+                        </Text>
+                      )}
                       {isBound && (
                         <Text style={{ fontSize: 11, color: colors.successText, marginTop: 4 }} selectable>
                           Appareil lié : {emp.mobile_device_id || emp.device_id}
@@ -1410,12 +1470,22 @@ function EmployeeMobileEnrollSection({
                   </View>
                   <View style={s.enrollActionsRow}>
                     <TouchableOpacity
+                      style={[s.copyBtn, { marginTop: 0 }]}
+                      onPress={() => selectedEmpQrQuery.refetch()}
+                    >
+                      <Ionicons name="refresh-outline" size={14} color={colors.text} />
+                      <Text style={s.copyText}>
+                        {selectedEmpQrQuery.isFetching ? '...' : 'Régénérer'}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
                       style={[s.copyBtn, { marginTop: 0, backgroundColor: colors.teal, borderColor: colors.teal }]}
                       onPress={() =>
                         exportEmployeeEnrollPdfMobile({
                           entrepriseNom,
                           emp,
                           payload: empQrPayload,
+                          publicBaseUrl,
                         })
                       }
                     >
@@ -1429,6 +1499,7 @@ function EmployeeMobileEnrollSection({
                           entrepriseNom,
                           emp,
                           payload: empQrPayload,
+                          publicBaseUrl,
                         })
                       }
                     >
@@ -1438,12 +1509,12 @@ function EmployeeMobileEnrollSection({
                     <TouchableOpacity
                       style={[s.copyBtn, { marginTop: 0 }]}
                       onPress={async () => {
-                        await Clipboard.setStringAsync(empQrPayload);
-                        Alert.alert('Copié', 'Code QR de secours copié');
+                        await Clipboard.setStringAsync(empUniversalQr);
+                        Alert.alert('Copié', 'Lien QR d’enrôlement copié');
                       }}
                     >
                       <Ionicons name="copy-outline" size={14} color={colors.text} />
-                      <Text style={s.copyText}>Copier secours</Text>
+                      <Text style={s.copyText}>Copier lien</Text>
                     </TouchableOpacity>
                     {isBound && (
                       <TouchableOpacity
@@ -1468,6 +1539,7 @@ function EmployeeMobileEnrollSection({
                             payload: {
                               device_id: deviceId,
                               qr_token: empQrPayload,
+                              platform: Platform.OS === 'ios' ? 'ios' : 'android',
                               entreprise_id: targetEntId || undefined,
                             },
                           })
@@ -1482,6 +1554,90 @@ function EmployeeMobileEnrollSection({
         })
       )}
     </View>
+  );
+}
+
+function SiteQrCardMobile({ site, entrepriseNom, siteQrSize, publicBaseUrl }) {
+  const s = useThemeStyles(makeSForTheme);
+  const qrQuery = useQuery({
+    queryKey: ['site-qr-token', site.id],
+    queryFn: () => pointeusesApi.getSiteQrToken(site.id),
+    enabled: Boolean(site?.id),
+    staleTime: 60 * 60 * 1000,
+  });
+  const payload = qrQuery.data?.qr_token || buildSiteQrPayload(site);
+  const universalQr = buildUniversalQrUrl(payload, publicBaseUrl) || payload;
+  const expiresAt = qrQuery.data?.expires_at || null;
+  const isSigned = Boolean(qrQuery.data?.qr_token);
+  const hasGps =
+    site.latitude != null &&
+    site.longitude != null &&
+    site.latitude !== '' &&
+    site.longitude !== '' &&
+    Number.isFinite(Number(site.latitude)) &&
+    Number.isFinite(Number(site.longitude));
+
+  return (
+    <Card>
+      <View style={s.qrRow}>
+        <QrMatrixMobile value={universalQr} targetSize={siteQrSize} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={s.title}>{site.nom}</Text>
+          <Text style={s.muted}>{site.adresse || site.ville || 'Site'}</Text>
+          <View style={{ marginTop: 6, flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+            <Badge
+              label={isSigned && expiresAt ? `QR signé (${formatClockTime(expiresAt)})` : 'QR Code actif'}
+              tone="success"
+            />
+            {!hasGps && <Badge label="GPS non configuré" tone="warning" />}
+          </View>
+          <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+            <TouchableOpacity style={[s.copyBtn, { marginTop: 0 }]} onPress={() => qrQuery.refetch()}>
+              <Ionicons name="refresh-outline" size={14} color={colors.text} />
+              <Text style={s.copyText}>{qrQuery.isFetching ? '...' : 'Régénérer'}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[s.copyBtn, { marginTop: 0, backgroundColor: colors.teal, borderColor: colors.teal }]}
+              onPress={() =>
+                exportSitePosterPdfMobile({
+                  entrepriseNom,
+                  site,
+                  payload,
+                  publicBaseUrl,
+                })
+              }
+            >
+              <Ionicons name="document-outline" size={14} color="#fff" />
+              <Text style={[s.copyText, { color: '#fff' }]}>Affiche PDF</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[s.copyBtn, { marginTop: 0, backgroundColor: colors.tealSoft, borderColor: colors.tealBorder }]}
+              onPress={() =>
+                printSitePosterMobile({
+                  entrepriseNom,
+                  site,
+                  payload,
+                  publicBaseUrl,
+                })
+              }
+            >
+              <Ionicons name="print-outline" size={14} color={colors.tealText} />
+              <Text style={[s.copyText, { color: colors.tealText }]}>Imprimer</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[s.copyBtn, { marginTop: 0 }]}
+              onPress={async () => {
+                await Clipboard.setStringAsync(universalQr);
+                Alert.alert('Copié', 'Lien QR du site copié');
+              }}
+            >
+              <Ionicons name="copy-outline" size={14} color={colors.text} />
+              <Text style={s.copyText}>Copier lien</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Card>
   );
 }
 
@@ -1617,4 +1773,3 @@ const makeSForTheme = () => StyleSheet.create({
   },
   typeText: { fontWeight: '700', color: colors.text },
 });
-let s = makeSForTheme();

@@ -44,6 +44,7 @@ import ModulesScreen from '../features/modules/screens/ModulesScreen';
 import NotificationsScreen from '../features/notifications/screens/NotificationsScreen';
 import MoreScreen from '../features/auth/screens/MoreScreen';
 import { useThemeStyles } from '../theme/useThemeStyles';
+import { useI18n } from '../context/I18nContext';
 
 function MutationErrorBridge() {
   const qc = useQueryClient();
@@ -73,7 +74,8 @@ function MutationErrorBridge() {
 }
 
 export default function AppNavigator() {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
+  const { lang, setLang, t } = useI18n();
 
   const ctx = useAuth();
   const { user } = ctx;
@@ -99,10 +101,10 @@ export default function AppNavigator() {
 
     const moduleSpaces = MODULE_REGISTRY.map((mod) => ({
       key: `mod_${mod.code}`,
-      group: 'Modules de pointage',
-      title: mod.label,
-      shortTitle: mod.shortLabel,
-      subtitle: mod.description,
+      group: t('nav.groups.modules'),
+      title: t(`nav.spaces.mod_${mod.code}.title`, mod.label),
+      shortTitle: t(`nav.spaces.mod_${mod.code}.shortTitle`, mod.shortLabel),
+      subtitle: t(`nav.spaces.mod_${mod.code}.subtitle`, mod.description),
       icon:
         mod.code === 'qrcode'
           ? 'qr-code-outline'
@@ -110,69 +112,70 @@ export default function AppNavigator() {
             ? 'card-outline'
             : 'hardware-chip-outline',
       rule: modRuleByCode[mod.code],
-      tabs: mod.tabs.map((t) => {
-        if (mod.code === 'biometrie' && t.key === 'enrolements') {
+      tabs: mod.tabs.map((tab) => {
+        const translatedTab = { ...tab, label: t(`nav.tabs.${tab.key}`, tab.label) };
+        if (mod.code === 'biometrie' && tab.key === 'enrolements') {
           return {
-            ...t,
+            ...translatedTab,
             rule: { permission: PERMISSIONS.GERER_EMPLOYES, niveau: NIVEAU.LECTURE },
           };
         }
-        if (mod.code === 'biometrie' && t.key === 'pointeuses') {
-          return { ...t, rule: ACCESS.pointeuses };
+        if (mod.code === 'biometrie' && tab.key === 'pointeuses') {
+          return { ...translatedTab, rule: ACCESS.pointeuses };
         }
-        if (mod.code === 'qrcode' && (t.key === 'sites_qr' || t.key === 'enrolement_mobile')) {
+        if (mod.code === 'qrcode' && (tab.key === 'sites_qr' || tab.key === 'enrolement_mobile')) {
           return {
-            ...t,
+            ...translatedTab,
             rule: { roles: [ROLES.SUPERADMIN, ROLES.ADMIN, ROLES.RH, ROLES.TECHNICIEN] },
           };
         }
-        if (mod.code === 'rfid' && t.key === 'lecteurs') {
-          return { ...t, rule: ACCESS.pointeuses };
+        if (mod.code === 'rfid' && tab.key === 'lecteurs') {
+          return { ...translatedTab, rule: ACCESS.pointeuses };
         }
-        if (mod.code === 'rfid' && t.key === 'badges') {
+        if (mod.code === 'rfid' && tab.key === 'badges') {
           return {
-            ...t,
+            ...translatedTab,
             rule: { permission: PERMISSIONS.GERER_EMPLOYES, niveau: NIVEAU.LECTURE },
           };
         }
-        if (t.key === 'pointages') {
-          return { ...t, rule: ACCESS.pointages };
+        if (tab.key === 'pointages') {
+          return { ...translatedTab, rule: ACCESS.pointages };
         }
-        return { ...t, rule: null };
+        return { ...translatedTab, rule: null };
       }),
     }));
 
     return [
       {
         key: 'accueil',
-        group: 'Tableau de bord',
-        title: 'Accueil',
-        shortTitle: 'Accueil',
-        subtitle: 'Vue consolidée et raccourcis',
+        group: t('nav.groups.dashboard'),
+        title: t('nav.spaces.accueil.title'),
+        shortTitle: t('nav.spaces.accueil.shortTitle'),
+        subtitle: t('nav.spaces.accueil.subtitle'),
         icon: 'home-outline',
         rule: null,
         tabs: [],
       },
       {
         key: 'organisation',
-        group: 'Organisation (Cœur RH)',
-        title: 'Organisation',
-        shortTitle: 'Organisation',
-        subtitle: 'Entreprises, sites GPS, départements, employés & horaires',
+        group: t('nav.groups.organisation'),
+        title: t('nav.spaces.organisation.title'),
+        shortTitle: t('nav.spaces.organisation.shortTitle'),
+        subtitle: t('nav.spaces.organisation.subtitle'),
         icon: 'business-outline',
         rule: ACCESS.sectionOrganisation,
         tabs: [
-          { key: 'entreprises', label: 'Entreprises', icon: 'business-outline', rule: ACCESS.entreprises },
-          { key: 'sites', label: 'Sites & Dépts', icon: 'location-outline', rule: ACCESS.sitesDepts },
+          { key: 'entreprises', label: t('nav.tabs.entreprises'), icon: 'business-outline', rule: ACCESS.entreprises },
+          { key: 'sites', label: t('nav.tabs.sites'), icon: 'location-outline', rule: ACCESS.sitesDepts },
           {
             key: 'employes',
-            label: 'Employés',
+            label: t('nav.tabs.employes'),
             icon: 'people-outline',
             rule: { permission: PERMISSIONS.GERER_EMPLOYES, niveau: NIVEAU.LECTURE },
           },
           {
             key: 'horaires',
-            label: 'Horaires',
+            label: t('nav.tabs.horaires'),
             icon: 'calendar-outline',
             rule: {
               anyOf: [
@@ -186,44 +189,44 @@ export default function AppNavigator() {
       ...moduleSpaces,
       {
         key: 'presences',
-        group: 'Suivi RH',
-        title: 'Présences & Rapports',
-        shortTitle: 'Présences',
-        subtitle: 'Feuille consolidée (toutes méthodes) et exports PDF/CSV',
+        group: t('nav.groups.presences'),
+        title: t('nav.spaces.presences.title'),
+        shortTitle: t('nav.spaces.presences.shortTitle'),
+        subtitle: t('nav.spaces.presences.subtitle'),
         icon: 'bar-chart-outline',
         rule: ACCESS.sectionPresences,
         tabs: [
-          { key: 'presences', label: 'Présences jour', icon: 'bar-chart-outline', rule: ACCESS.sectionPresences },
-          { key: 'historique', label: 'Historique', icon: 'time-outline', rule: ACCESS.pointages },
+          { key: 'presences', label: t('nav.tabs.presences'), icon: 'bar-chart-outline', rule: ACCESS.sectionPresences },
+          { key: 'historique', label: t('nav.tabs.historique'), icon: 'time-outline', rule: ACCESS.pointages },
         ],
       },
       {
         key: 'admin',
-        group: 'Administration',
-        title: 'Administration',
-        shortTitle: 'Admin',
-        subtitle: 'Provisionnement matériel, licences, droits & alertes',
+        group: t('nav.groups.admin'),
+        title: t('nav.spaces.admin.title'),
+        shortTitle: t('nav.spaces.admin.shortTitle'),
+        subtitle: t('nav.spaces.admin.subtitle'),
         icon: 'options-outline',
         rule: ACCESS.sectionAdmin,
         tabs: [
-          { key: 'equipements', label: 'Équipements', icon: 'cube-outline', rule: ACCESS.equipements },
-          { key: 'utilisateurs', label: 'Utilisateurs', icon: 'shield-checkmark-outline', rule: ACCESS.menuUtilisateurs },
-          { key: 'modules', label: 'Modules', icon: 'layers-outline', rule: ACCESS.menuModules },
-          { key: 'alertes', label: 'Alertes', icon: 'notifications-outline', rule: null },
+          { key: 'equipements', label: t('nav.tabs.equipements'), icon: 'cube-outline', rule: ACCESS.equipements },
+          { key: 'utilisateurs', label: t('nav.tabs.utilisateurs'), icon: 'shield-checkmark-outline', rule: ACCESS.menuUtilisateurs },
+          { key: 'modules', label: t('nav.tabs.modules'), icon: 'layers-outline', rule: ACCESS.menuModules },
+          { key: 'alertes', label: t('nav.tabs.alertes'), icon: 'notifications-outline', rule: null },
         ],
       },
       {
         key: 'compte',
-        group: 'Compte',
-        title: 'Mon compte',
-        shortTitle: 'Compte',
-        subtitle: 'Profil, sécurité & déconnexion',
+        group: t('nav.groups.account'),
+        title: t('nav.spaces.compte.title'),
+        shortTitle: t('nav.spaces.compte.shortTitle'),
+        subtitle: t('nav.spaces.compte.subtitle'),
         icon: 'person-circle-outline',
         rule: null,
         tabs: [],
       },
     ];
-  }, []);
+  }, [t]);
 
   const isEmployee = user?.role === ROLES.EMPLOYE;
   const hasExplicitQr = isAllowed(ACCESS.moduleQrcode, ctx);
@@ -243,19 +246,19 @@ export default function AppNavigator() {
           ...sp,
           ...(isEmployee && sp.key === 'mod_qrcode'
             ? {
-                title: 'Pointer (QR Code)',
-                shortTitle: 'Pointer',
-                subtitle: 'Scanner le QR Code du site et enregistrer votre présence',
+                title: t('nav.spaces.mod_qrcode_emp.title'),
+                shortTitle: t('nav.spaces.mod_qrcode_emp.shortTitle'),
+                subtitle: t('nav.spaces.mod_qrcode_emp.subtitle'),
               }
             : {}),
-          visibleTabs: (sp.tabs || []).filter((t) =>
+          visibleTabs: (sp.tabs || []).filter((tab) =>
             isEmployee
-              ? (sp.key !== 'presences' || ['presences', 'historique'].includes(t.key)) &&
-                isAllowed(t.rule, ctx)
-              : isAllowed(t.rule, ctx)
+              ? (sp.key !== 'presences' || ['presences', 'historique'].includes(tab.key)) &&
+                isAllowed(tab.rule, ctx)
+              : isAllowed(tab.rule, ctx)
           ),
         })),
-    [spaces, ctx, isEmployee, allowEmployeeQrFallback]
+    [spaces, ctx, isEmployee, allowEmployeeQrFallback, t]
   );
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -339,34 +342,34 @@ export default function AppNavigator() {
   const getHeader = () => {
     if (headerNotifications && user?.role !== ROLES.EMPLOYE) {
       return {
-        title: 'Notifications & Alertes',
+        title: t('nav.notificationsHeader'),
         canBack: true,
         onBack: () => setHeaderNotifications(false),
       };
     }
     if (currentSpaceKey === 'organisation' && currentTabKey === 'entreprises') {
       if (currentEntrepriseEntry.screen === 'EntrepriseDetail') {
-        return { title: 'Fiche entreprise', canBack: true, onBack: entreprisesNav.goBack };
+        return { title: t('nav.companySheet'), canBack: true, onBack: entreprisesNav.goBack };
       }
       if (currentEntrepriseEntry.screen === 'InstallationAssistant') {
-        return { title: "Assistant d'installation", canBack: true, onBack: entreprisesNav.goBack };
+        return { title: t('nav.installAssistant'), canBack: true, onBack: entreprisesNav.goBack };
       }
     }
     if (currentSpaceKey === 'mod_biometrie' && currentTabKey === 'pointeuses') {
       if (currentBioEntry.screen === 'InstallationAssistant') {
-        return { title: "Assistant d'installation", canBack: true, onBack: bioNav.goBack };
+        return { title: t('nav.installAssistant'), canBack: true, onBack: bioNav.goBack };
       }
     }
     if (currentSpaceKey === 'compte' && compteNotifications && user?.role !== ROLES.EMPLOYE) {
       return {
-        title: 'Notifications & Alertes',
+        title: t('nav.notificationsHeader'),
         canBack: true,
         onBack: () => setCompteNotifications(false),
       };
     }
-    const activeTabObj = visibleTabs.find((t) => t.key === currentTabKey);
+    const activeTabObj = visibleTabs.find((tab) => tab.key === currentTabKey);
     return {
-      title: activeTabObj?.label || currentSpace?.title || 'Accueil',
+      title: activeTabObj?.label || currentSpace?.title || t('nav.spaces.accueil.title'),
       canBack: false,
     };
   };
@@ -413,6 +416,7 @@ export default function AppNavigator() {
     }
 
     if (currentSpaceKey === 'mod_biometrie') {
+      const goAdminEquip = () => navigateSpace('admin', 'equipements');
       if (currentTabKey === 'pointeuses') {
         if (currentBioEntry.screen === 'InstallationAssistant') {
           return (
@@ -422,10 +426,26 @@ export default function AppNavigator() {
             />
           );
         }
-        return <PointeusesScreen navigation={bioNav} moduleFilter="biometrie" />;
+        return (
+          <PointeusesScreen
+            navigation={bioNav}
+            moduleFilter="biometrie"
+            onNavigateAdmin={goAdminEquip}
+          />
+        );
       }
-      if (currentTabKey === 'enrolements') return <EmployesScreen key="biometrie_enroll" sectionMode="biometrie_enroll" />;
-      if (currentTabKey === 'pointages') return <PointagesScreen defaultMethode="biometrie" />;
+      if (currentTabKey === 'enrolements') {
+        return (
+          <EmployesScreen
+            key="biometrie_enroll"
+            sectionMode="biometrie_enroll"
+            onNavigateAdmin={goAdminEquip}
+          />
+        );
+      }
+      if (currentTabKey === 'pointages') {
+        return <PointagesScreen defaultMethode="biometrie" onNavigateAdmin={goAdminEquip} />;
+      }
     }
 
     if (currentSpaceKey === 'mod_qrcode') {
@@ -512,6 +532,12 @@ export default function AppNavigator() {
             </Text>
           </View>
           <View style={s.headerRight}>
+            <TouchableOpacity
+              onPress={() => setLang(lang === 'fr' ? 'en' : 'fr')}
+              style={s.langBtn}
+            >
+              <Text style={s.langBtnText}>{lang.toUpperCase()}</Text>
+            </TouchableOpacity>
             {user?.role !== ROLES.EMPLOYE && (
               <TouchableOpacity
                 onPress={() => setHeaderNotifications((v) => !v)}
@@ -526,7 +552,7 @@ export default function AppNavigator() {
             )}
             <TouchableOpacity style={s.spacePill} onPress={() => setMenuOpen(true)}>
               <Text style={s.spacePillText} numberOfLines={1} ellipsizeMode="tail">
-                {currentSpace?.shortTitle || 'Menu'}
+                {currentSpace?.shortTitle || t('nav.menuLabel')}
               </Text>
             </TouchableOpacity>
           </View>
@@ -606,7 +632,7 @@ export default function AppNavigator() {
           >
             <View style={s.menuHeader}>
               <View style={{ flex: 1, minWidth: 0, marginRight: 8 }}>
-                <Text style={s.menuTitle} numberOfLines={1}>Navigation TalentSphere</Text>
+                <Text style={s.menuTitle} numberOfLines={1}>{t('nav.drawerTitle')}</Text>
                 <Text style={s.menuSub} numberOfLines={1} ellipsizeMode="tail">
                   {user?.email} • {ROLE_LABELS[user?.role] || user?.role}
                 </Text>
@@ -685,6 +711,15 @@ const makeSForTheme = () => StyleSheet.create({
   headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 4, flex: 1, minWidth: 0 },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 0 },
   iconBtn: { padding: 6 },
+  langBtn: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceMuted,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  langBtnText: { fontSize: 11, fontWeight: '700', color: colors.text },
   headerTitle: { fontSize: 16, fontWeight: '700', color: colors.text, flex: 1, minWidth: 0 },
   spacePill: {
     backgroundColor: colors.accentSurface,
@@ -748,4 +783,3 @@ const makeSForTheme = () => StyleSheet.create({
   menuItemTitle: { fontSize: 14, fontWeight: '600', color: colors.text },
   menuItemSub: { fontSize: 11, color: colors.textMuted, marginTop: 1 },
 });
-let s = makeSForTheme();

@@ -1,7 +1,41 @@
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
-import * as XLSX from 'xlsx';
+import {
+  base64ToBytes,
+  buildXlsxBase64,
+  excelSerialToIsoDate,
+  parseDelimitedText,
+  parseXlsxBase64,
+} from './xlsxPure';
+
+export const MAX_IMPORT_ROWS = 500;
+export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
+
+function parseSalaryValue(val) {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : '';
+  let s = String(val ?? '').trim().replace(/[\s\u00A0\u202F]/g, '').replace(/[^\d.,-]/g, '');
+  if (!s) return '';
+  const hasComma = s.includes(',');
+  const hasDot = s.includes('.');
+  if (hasComma && hasDot) {
+    if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
+      s = s.replace(/\./g, '').replace(',', '.');
+    } else {
+      s = s.replace(/,/g, '');
+    }
+  } else if (hasComma) {
+    const parts = s.split(',');
+    s = parts.length === 2 && parts[1].length <= 2 ? `${parts[0]}.${parts[1]}` : s.replace(/,/g, '');
+  } else if (hasDot) {
+    const parts = s.split('.');
+    if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3 && parts[0].length >= 1)) {
+      s = s.replace(/\./g, '');
+    }
+  }
+  const n = Number(s);
+  return Number.isFinite(n) ? n : '';
+}
 
 function normalizeHeader(raw) {
   return String(raw || '')
@@ -43,10 +77,8 @@ function normalizeExcelDate(val) {
     return val.toISOString().slice(0, 10);
   }
   if (typeof val === 'number' && val > 20000 && val < 80000) {
-    const parsed = XLSX.SSF?.parse_date_code?.(val);
-    if (parsed && parsed.y && parsed.m && parsed.d) {
-      return `${parsed.y}-${String(parsed.m).padStart(2, '0')}-${String(parsed.d).padStart(2, '0')}`;
-    }
+    const iso = excelSerialToIsoDate(val);
+    if (iso) return iso;
   }
   const s = String(val).trim();
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
@@ -78,8 +110,7 @@ function normalizeContrat(raw) {
   return String(raw).trim();
 }
 
-export function rowsFromWorksheet(ws) {
-  const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true });
+export function rowsFromMatrix(matrix) {
   if (!Array.isArray(matrix) || matrix.length === 0) return [];
 
   let headerIdx = 0;
@@ -110,14 +141,14 @@ export function rowsFromWorksheet(ws) {
       } else if (field === 'type_contrat') {
         item[field] = normalizeContrat(val);
       } else if (field === 'salaire_base') {
-        const cleaned = String(val).replace(/[^\d.,-]/g, '').replace(',', '.');
-        item[field] = cleaned ? Number(cleaned) || '' : '';
+        item[field] = parseSalaryValue(val);
       } else {
         item[field] = String(val).trim();
       }
     });
     if (item.nom || item.prenom || item.matricule) {
       out.push(item);
+      if (out.length >= MAX_IMPORT_ROWS) break;
     }
   }
   return out;
@@ -130,33 +161,56 @@ export async function pickAndParseSpreadsheet() {
       'application/vnd.ms-excel',
       'text/csv',
       'text/comma-separated-values',
-      '*/*',
+      'application/csv',
     ],
     copyToCacheDirectory: true,
   });
   if (res.canceled || !res.assets?.length) return null;
   const asset = res.assets[0];
-  const b64 = await FileSystem.readAsStringAsync(asset.uri, {
-    encoding: FileSystem.EncodingType.Base64,
-  });
-  const wb = XLSX.read(b64, { type: 'base64', cellDates: true });
-  const sheetName = wb.SheetNames?.[0];
-  if (!sheetName) throw new Error('Le fichier ne contient aucune feuille exploitable');
-  const ws = wb.Sheets[sheetName];
-  return {
-    fileName: asset.name || 'import',
-    sheetName,
-    rows: rowsFromWorksheet(ws),
-  };
+  try {
+    if (asset.size && asset.size > MAX_IMPORT_BYTES) {
+      throw new Error('Fichier trop volumineux (max 5 Mo)');
+    }
+    const b64 = await FileSystem.readAsStringAsync(asset.uri, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    if (b64.length > Math.ceil(MAX_IMPORT_BYTES * 1.4)) {
+      throw new Error('Fichier trop volumineux (max 5 Mo)');
+    }
+    const lowerName = String(asset.name || '').toLowerCase();
+    let sheetName = 'Sheet1';
+    let matrix = [];
+    if (lowerName.endsWith('.csv') || lowerName.endsWith('.tsv') || lowerName.endsWith('.txt')) {
+      const bytes = base64ToBytes(b64);
+      const txt =
+        typeof TextDecoder !== 'undefined'
+          ? new TextDecoder('utf-8').decode(bytes)
+          : String.fromCharCode(...bytes);
+      matrix = parseDelimitedText(txt);
+      sheetName = 'CSV';
+    } else {
+      const wb = parseXlsxBase64(b64);
+      sheetName = wb.sheetNames?.[0];
+      if (!sheetName) throw new Error('Le fichier ne contient aucune feuille exploitable');
+      matrix = wb.sheets[sheetName] || [];
+    }
+    return {
+      fileName: asset.name || 'import',
+      sheetName,
+      rows: rowsFromMatrix(matrix),
+    };
+  } finally {
+    if (asset?.uri) {
+      FileSystem.deleteAsync(asset.uri, { idempotent: true }).catch(() => {});
+    }
+  }
 }
 
 export function parseSpreadsheetText(rawText) {
   const txt = String(rawText || '').trim();
   if (!txt) return { sheetName: 'Texte', rows: [] };
-  const wb = XLSX.read(txt, { type: 'string' });
-  const sheetName = wb.SheetNames?.[0] || 'Sheet1';
-  const ws = wb.Sheets[sheetName];
-  return { sheetName, rows: rowsFromWorksheet(ws) };
+  const matrix = parseDelimitedText(txt);
+  return { sheetName: 'Texte', rows: rowsFromMatrix(matrix) };
 }
 
 export async function downloadEmployeeTemplateXlsx(companyName = 'Entreprise', defaults = {}) {
@@ -212,10 +266,7 @@ export async function downloadEmployeeTemplateXlsx(companyName = 'Entreprise', d
     ],
   ];
 
-  const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.aoa_to_sheet(rows);
-  XLSX.utils.book_append_sheet(wb, ws, 'Employes');
-  const b64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
+  const b64 = buildXlsxBase64([{ name: 'Employes', rows }]);
 
   const safeName = String(companyName || 'employes')
     .normalize('NFD')
@@ -224,13 +275,17 @@ export async function downloadEmployeeTemplateXlsx(companyName = 'Entreprise', d
     .toLowerCase();
   const fileName = `modele_employes_${safeName || 'import'}.xlsx`;
   const uri = `${FileSystem.cacheDirectory}${fileName}`;
-  await FileSystem.writeAsStringAsync(uri, b64, {
-    encoding: FileSystem.EncodingType.Base64,
-  });
-  if (await Sharing.isAvailableAsync()) {
-    await Sharing.shareAsync(uri, {
-      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      dialogTitle: fileName,
+  try {
+    await FileSystem.writeAsStringAsync(uri, b64, {
+      encoding: FileSystem.EncodingType.Base64,
     });
+    if (await Sharing.isAvailableAsync()) {
+      await Sharing.shareAsync(uri, {
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        dialogTitle: fileName,
+      });
+    }
+  } finally {
+    FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
   }
 }

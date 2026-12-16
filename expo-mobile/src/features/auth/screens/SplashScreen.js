@@ -4,7 +4,7 @@ import { colors } from '../../../theme/colors';
 import { useThemeStyles } from '../../../theme/useThemeStyles';
 
 export default function SplashScreen() {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
 
   return (
     <View style={s.container}>
@@ -21,4 +21,3 @@ const makeSForTheme = () => StyleSheet.create({
     backgroundColor: colors.background,
   },
 });
-let s = makeSForTheme();

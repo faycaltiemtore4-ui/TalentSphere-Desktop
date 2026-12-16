@@ -10,4 +10,13 @@ export const entreprisesApi = {
     const { data } = await client.post('/api/entreprises', payload);
     return data;
   },
+  getPaieSettings: async (id) => {
+    if (!id) return null;
+    const { data } = await client.get(`/api/entreprises/${id}/paie-settings`);
+    return data;
+  },
+  updatePaieSettings: async (id, payload) => {
+    const { data } = await client.put(`/api/entreprises/${id}/paie-settings`, payload);
+    return data;
+  },
 };

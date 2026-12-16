@@ -30,7 +30,7 @@ import { radius } from '../theme/spacing';
 import { useThemeStyles } from '../theme/useThemeStyles';
 
 export default function EmployeeConsentModal({ visible, user, entLabel = '', onClose, onSigned }) {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
   const defaultName = [user?.employe_prenom, user?.employe_nom].filter(Boolean).join(' ') || '';
 
   const [loading, setLoading] = useState(false);
@@ -330,4 +330,3 @@ const makeSForTheme = () =>
     signedMeta: { fontSize: 13, color: colors.successText, marginTop: 6, fontWeight: '600' },
     signedDate: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
   });
-let s = makeSForTheme();

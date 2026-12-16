@@ -134,7 +134,7 @@ export default function RoleWelcomeGuide({
   onInstallTerminal,
   guideVersion = 0,
 }) {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
 
   const ctx = useAuth();
   const { user } = ctx;
@@ -290,4 +290,3 @@ const makeSForTheme = () => StyleSheet.create({
   },
   actionText: { color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' },
 });
-let s = makeSForTheme();

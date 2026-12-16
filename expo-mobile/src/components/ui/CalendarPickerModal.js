@@ -56,7 +56,7 @@ export default function CalendarPickerModal({
   onSelect,
   onClose,
 }) {
-  s = useThemeStyles(makeSForTheme);
+  const s = useThemeStyles(makeSForTheme);
 
   const { height: windowHeight } = useWindowDimensions();
   const today = useMemo(() => new Date(), []);
@@ -360,4 +360,3 @@ const makeSForTheme = () => StyleSheet.create({
   todayBtn: { backgroundColor: colors.accentSurface },
   footerText: { fontSize: 13, fontWeight: '700' },
 });
-let s = makeSForTheme();

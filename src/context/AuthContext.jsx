@@ -2,7 +2,12 @@ import { createContext, useCallback, useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { authApi } from '../features/auth/api';
 import { secureStore } from '../services/storage/secureStore';
-import client, { setAuthToken, registerLogoutHandler } from '../services/http/client';
+import client, {
+  isWebCookieAuthMode,
+  setAuthToken,
+  registerLogoutHandler,
+} from '../services/http/client';
+import { clearSessionEmployeeCredentials } from '../utils/employeeAccount';
 
 export const AuthContext = createContext(null);
 
@@ -10,6 +15,7 @@ const EMPTY_SCOPE = { portee: 'entreprise', sites: [], entreprises: [] };
 
 const EMPTY = {
   isLoading: true,
+  isAuthenticated: false,
   token: null,
   user: null,
   permissions: {},
@@ -114,7 +120,7 @@ async function enrichModulesIfMissing(profile) {
 
   const devices = checks[2].status === 'fulfilled' && Array.isArray(checks[2].value) ? checks[2].value : [];
   for (const dev of devices) {
-    const code = normalizeModuleCode(dev?.type_appareil || dev?.module);
+    const code = normalizeModuleCode(dev?.device_type || dev?.type_appareil || dev?.module);
     if (code) found.add(code);
   }
 
@@ -135,6 +141,7 @@ export function AuthProvider({ children }) {
       }
     }
     setAuthToken(null);
+    clearSessionEmployeeCredentials();
     await secureStore.clear();
     qc.clear();
     setState({ ...EMPTY, isLoading: false });
@@ -144,33 +151,39 @@ export function AuthProvider({ children }) {
     registerLogoutHandler(() => logout());
 
     (async () => {
+      const cookieMode = isWebCookieAuthMode();
       try {
         const [token, cachedUser, cachedProfile] = await Promise.all([
           secureStore.getToken(),
           secureStore.getUser(),
           secureStore.getProfile?.(),
         ]);
-        if (!token) {
+        if (!cookieMode && !token) {
           setState({ ...EMPTY, isLoading: false });
           return;
         }
-        setAuthToken(token);
+        setAuthToken(cookieMode ? null : token);
         try {
           const profile = await enrichModulesIfMissing(toProfile(await authApi.me()));
           await Promise.all([
             secureStore.setUser(profile.user),
             secureStore.setProfile?.(profile),
           ]);
-          setState({ isLoading: false, token, ...profile });
+          setState({
+            isLoading: false,
+            isAuthenticated: true,
+            token: cookieMode ? null : token,
+            ...profile,
+          });
         } catch (err) {
-          if (err.status === 401) return;
-          if (err.status === 403) {
+          if (err.status === 401 || err.status === 403) {
             await logout();
             return;
           }
-          if (cachedProfile?.user || cachedUser) {
+          if (!cookieMode && (cachedProfile?.user || cachedUser)) {
             setState({
               isLoading: false,
+              isAuthenticated: true,
               token,
               user: cachedProfile?.user || cachedUser,
               permissions: cachedProfile?.permissions || {},
@@ -189,17 +202,25 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(
     async (email, password) => {
-      const { token } = await authApi.login(email, password);
+      const data = await authApi.login(email, password);
+      const cookieMode = isWebCookieAuthMode();
+      const nextToken = cookieMode ? null : data?.token || null;
+      clearSessionEmployeeCredentials();
       qc.clear();
-      setAuthToken(token);
-      await secureStore.setToken(token);
+      setAuthToken(nextToken);
+      await secureStore.setToken(nextToken);
       try {
         const profile = await enrichModulesIfMissing(toProfile(await authApi.me()));
         await Promise.all([
           secureStore.setUser(profile.user),
           secureStore.setProfile?.(profile),
         ]);
-        setState({ isLoading: false, token, ...profile });
+        setState({
+          isLoading: false,
+          isAuthenticated: true,
+          token: nextToken,
+          ...profile,
+        });
       } catch (err) {
         await logout();
         throw err;

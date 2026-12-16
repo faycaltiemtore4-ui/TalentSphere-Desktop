@@ -1,4 +1,4 @@
-// Pure-JS ISO/IEC 18004 QR Code encoder (Byte mode, ECC Level L, Versions 1..6)
+// Pure-JS ISO/IEC 18004 QR Code encoder (Byte mode, ECC Level L, Versions 1..9 & 11 — up to 321 UTF-8 bytes)
 // Zero external dependencies — ready for React Native / Expo Go.
 
 const VERSION_SPEC = [
@@ -8,7 +8,12 @@ const VERSION_SPEC = [
   { size: 29, dataBytes: 55, eccBytes: 15, align: [6, 22] },
   { size: 33, dataBytes: 80, eccBytes: 20, align: [6, 26] },
   { size: 37, dataBytes: 108, eccBytes: 26, align: [6, 30] },
-  { size: 41, dataBytes: 136, eccBytes: 18, blocks: 2, align: [6, 34] }, // 2 blocks x (68 data + 18 ecc)
+  { size: 41, dataBytes: 136, eccBytes: 18, blocks: 2, align: [6, 34] }, // 2 x (68 + 18)
+  { size: 45, dataBytes: 156, eccBytes: 20, blocks: 2, align: [6, 22, 38] }, // 2 x (78 + 20)
+  { size: 49, dataBytes: 194, eccBytes: 24, blocks: 2, align: [6, 24, 42] }, // 2 x (97 + 24)
+  { size: 53, dataBytes: 232, eccBytes: 30, blocks: 2, align: [6, 26, 46] }, // 2 x (116 + 30)
+  null, // skip uneven-block v10 -> jump straight to v11 (324 bytes)
+  { size: 61, dataBytes: 324, eccBytes: 20, blocks: 4, align: [6, 30, 54], verNum: 11 }, // 4 x (81 + 20)
 ];
 
 const GF_EXP = new Uint8Array(512);
@@ -63,7 +68,7 @@ function rsComputeEcc(data, eccLen) {
 function encodeUtf8Bytes(str) {
   const bytes = [];
   for (let i = 0; i < str.length; i += 1) {
-    let c = str.charCodeAt(i);
+    const c = str.charCodeAt(i);
     if (c < 0x80) {
       bytes.push(c);
     } else if (c < 0x800) {
@@ -77,13 +82,20 @@ function encodeUtf8Bytes(str) {
 
 function buildCodewords(bytes) {
   let version = 1;
-  while (version < VERSION_SPEC.length && bytes.length + 2 > VERSION_SPEC[version].dataBytes) {
+  while (version < VERSION_SPEC.length) {
+    const candidate = VERSION_SPEC[version];
+    if (candidate) {
+      const overheadBytes = version >= 10 ? 3 : 2;
+      if (bytes.length + overheadBytes <= candidate.dataBytes) break;
+    }
     version += 1;
   }
-  if (version >= VERSION_SPEC.length) {
-    version = VERSION_SPEC.length - 1;
+  if (version >= VERSION_SPEC.length || !VERSION_SPEC[version]) {
+    throw new Error('Contenu trop long pour le QR Code');
   }
   const spec = VERSION_SPEC[version];
+  const verNum = spec.verNum || version;
+  const charCountBits = verNum >= 10 ? 16 : 8;
   const bits = [];
   const pushBits = (val, len) => {
     for (let i = len - 1; i >= 0; i -= 1) {
@@ -92,9 +104,8 @@ function buildCodewords(bytes) {
   };
 
   pushBits(0b0100, 4); // Byte mode
-  const maxChars = Math.min(bytes.length, spec.dataBytes - 2);
-  pushBits(maxChars, 8);
-  for (let i = 0; i < maxChars; i += 1) {
+  pushBits(bytes.length, charCountBits);
+  for (let i = 0; i < bytes.length; i += 1) {
     pushBits(bytes[i], 8);
   }
   const capacityBits = spec.dataBytes * 8;
@@ -133,7 +144,16 @@ function buildCodewords(bytes) {
     for (let b = 0; b < blocks; b += 1) finalBytes.push(eccBlocks[b][i]);
   }
 
-  return { version, spec, finalBytes };
+  return { version: verNum, spec, finalBytes };
+}
+
+function getVersionBits(version) {
+  let rem = version << 12;
+  const gen = 0b1111100100101;
+  for (let i = 17; i >= 12; i -= 1) {
+    if ((rem >> i) & 1) rem ^= gen << (i - 12);
+  }
+  return (version << 12) | rem;
 }
 
 function makeBaseMatrix(version, spec) {
@@ -174,11 +194,17 @@ function makeBaseMatrix(version, spec) {
   drawFinder(n - 7, 0);
 
   if (spec.align.length > 0) {
-    const pos = spec.align[spec.align.length - 1];
-    for (let dr = -2; dr <= 2; dr += 1) {
-      for (let dc = -2; dc <= 2; dc += 1) {
-        const on = Math.abs(dr) === 2 || Math.abs(dc) === 2 || (dr === 0 && dc === 0);
-        setFixed(pos + dr, pos + dc, on);
+    for (let i = 0; i < spec.align.length; i += 1) {
+      for (let j = 0; j < spec.align.length; j += 1) {
+        const ar = spec.align[i];
+        const ac = spec.align[j];
+        if (reserved[ar][ac]) continue;
+        for (let dr = -2; dr <= 2; dr += 1) {
+          for (let dc = -2; dc <= 2; dc += 1) {
+            const on = Math.abs(dr) === 2 || Math.abs(dc) === 2 || (dr === 0 && dc === 0);
+            setFixed(ar + dr, ac + dc, on);
+          }
+        }
       }
     }
   }
@@ -200,6 +226,18 @@ function makeBaseMatrix(version, spec) {
   for (let i = 0; i < 8; i += 1) {
     reserved[8][n - 1 - i] = true;
     if (i < 7) reserved[n - 1 - i][8] = true;
+  }
+
+  // Version info cells for Version >= 7
+  if (version >= 7) {
+    const vBits = getVersionBits(version);
+    for (let i = 0; i < 18; i += 1) {
+      const bit = ((vBits >> i) & 1) === 1;
+      const a = Math.floor(i / 3);
+      const b = n - 11 + (i % 3);
+      setFixed(a, b, bit);
+      setFixed(b, a, bit);
+    }
   }
 
   return { grid, reserved, n };

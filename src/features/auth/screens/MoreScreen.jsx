@@ -19,9 +19,11 @@ import {
   FileCheck2,
   Shield,
   UserX,
+  Globe,
 } from 'lucide-react';
 import { useAuth } from '../../../hooks/useAuth';
 import { useTheme } from '../../../context/ThemeContext';
+import { useI18n } from '../../../context/I18nContext';
 import { useScope } from '../../../hooks/useScope';
 import { useEntreprises } from '../../entreprises/hooks';
 import { pointeusesApi } from '../../pointeuses/api';
@@ -64,6 +66,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
   const qc = useQueryClient();
   const { user, permissions = {}, modules = [], scope = {}, logout, refreshProfile } = useAuth();
   const { theme, setTheme } = useTheme();
+  const { lang, setLang, t, languages } = useI18n();
   const employeeSelf = user?.role === ROLES.EMPLOYE;
   const { isGlobal, portee, siteIds, entrepriseIds } = useScope();
 
@@ -239,26 +242,12 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
         message: 'Demande de suppression de compte envoyée à l’administration et aux RH.',
       });
     } catch (err) {
-      try {
-        window.localStorage.setItem(
-          'talentsphere_delete_account_req',
-          JSON.stringify({
-            user_id: user?.id || null,
-            email: user?.email || '',
-            raison: deleteReason.trim(),
-            requested_at: new Date().toISOString(),
-          })
-        );
-      } catch {
-        // ignore storage errors
-      }
       setDeleteReqOpen(false);
-      setDeleteReason('');
       if (err?.status === 404 || err?.status === 405 || !err?.status) {
         setFeedback({
-          type: 'success',
+          type: 'error',
           message:
-            'Demande enregistrée localement. Veuillez prévenir votre responsable RH pour finaliser la suppression.',
+            'Service de suppression automatique indisponible sur le serveur. Contactez votre responsable RH ou l’administrateur.',
         });
       } else {
         setFeedback({
@@ -294,10 +283,10 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
       <Card>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
           <div>
-            <div style={{ color: colors.textMuted, fontSize: 12 }}>Connecté en tant que</div>
+            <div style={{ color: colors.textMuted, fontSize: 12 }}>{t('more.connectedAs')}</div>
             <div style={{ fontSize: 16, fontWeight: 700, color: colors.text, marginTop: 2 }}>
               {employeeSelf
-                ? [user?.employe_prenom, user?.employe_nom].filter(Boolean).join(' ') || 'Mon espace employé'
+                ? [user?.employe_prenom, user?.employe_nom].filter(Boolean).join(' ') || t('more.empSpace')
                 : user?.email}
             </div>
           </div>
@@ -326,7 +315,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
                 size={13}
                 style={refreshingProfile ? { animation: 'spin 0.8s linear infinite' } : undefined}
               />
-              <span>Actualiser mes accès</span>
+              <span>{t('more.refreshAccess')}</span>
             </button>
           )}
         </div>
@@ -342,27 +331,61 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
           }}
         >
           <div>
-            <div style={{ color: colors.textMuted, fontSize: 12 }}>{employeeSelf ? 'Poste' : 'Rôle'}</div>
+            <div style={{ color: colors.textMuted, fontSize: 12 }}>{employeeSelf ? t('more.post') : t('more.role')}</div>
             <div style={{ fontSize: 14, fontWeight: 600, color: colors.text, marginTop: 2 }}>
               {employeeSelf
-                ? user?.employe_poste || 'Poste non renseigné'
+                ? user?.employe_poste || t('more.postUnset')
                 : ROLE_LABELS[user?.role] || user?.role}
             </div>
           </div>
           <div>
-            <div style={{ color: colors.textMuted, fontSize: 12 }}>Entreprise</div>
+            <div style={{ color: colors.textMuted, fontSize: 12 }}>{t('more.enterprise')}</div>
             <div style={{ fontSize: 14, fontWeight: 600, color: colors.text, marginTop: 2 }}>
               {entLabel}
             </div>
           </div>
           {!employeeSelf && (
             <div>
-              <div style={{ color: colors.textMuted, fontSize: 12 }}>Périmètre</div>
+              <div style={{ color: colors.textMuted, fontSize: 12 }}>{t('more.scope')}</div>
               <div style={{ fontSize: 14, fontWeight: 600, color: colors.text, marginTop: 2 }}>
                 {perimetreDetail}
               </div>
             </div>
           )}
+        </div>
+      </Card>
+
+      {/* Sélecteur Langue */}
+      <Card>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <Globe size={18} color={colors.primary} />
+            <div>
+              <div style={{ fontSize: 15, fontWeight: 600, color: colors.text }}>{t('more.languageTitle')}</div>
+              <div style={{ fontSize: 12, color: colors.textMuted }}>{t('more.languageSub')}</div>
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 6 }}>
+            {languages.map((item) => (
+              <button
+                key={item.code}
+                type="button"
+                onClick={() => setLang(item.code)}
+                style={{
+                  padding: '6px 10px',
+                  borderRadius: 8,
+                  border: `1px solid ${lang === item.code ? colors.primary : colors.border}`,
+                  backgroundColor: lang === item.code ? colors.accentSurface : colors.surfaceMuted,
+                  color: lang === item.code ? colors.primary : colors.text,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
         </div>
       </Card>
 
@@ -372,16 +395,16 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             {theme === 'dark' ? <Moon size={18} color={colors.primary} /> : <Sun size={18} color={colors.warning} />}
             <div>
-              <div style={{ fontSize: 15, fontWeight: 600, color: colors.text }}>Apparence</div>
+              <div style={{ fontSize: 15, fontWeight: 600, color: colors.text }}>{t('more.appearance')}</div>
               <div style={{ fontSize: 12, color: colors.textMuted }}>
-                {theme === 'dark' ? 'Thème sombre actif' : 'Thème clair actif'}
+                {theme === 'dark' ? t('more.darkActive') : t('more.lightActive')}
               </div>
             </div>
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
             {[
-              ['light', 'Clair'],
-              ['dark', 'Sombre'],
+              ['light', t('more.light')],
+              ['dark', t('more.dark')],
             ].map(([k, lbl]) => (
               <button
                 key={k}
@@ -427,10 +450,10 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
               <ShieldCheck size={18} color={colors.primary} />
               <div>
                 <div style={{ fontSize: 15, fontWeight: 600, color: colors.text }}>
-                  Mes modules & permissions
+                  {t('more.modulesPerms')}
                 </div>
                 <div style={{ fontSize: 12, color: colors.textMuted }}>
-                  {activeModulesMeta.length} module(s) actif(s) • {activePermissionCount} droit(s) accordé(s)
+                  {activeModulesMeta.length} module(s) • {activePermissionCount} permission(s)
                 </div>
               </div>
             </div>
@@ -444,11 +467,11 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
           {accessOpen && (
             <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${colors.border}` }}>
               <div style={{ fontSize: 12, fontWeight: 700, color: colors.textMuted, marginBottom: 6 }}>
-                Modules actifs
+                {t('more.activeModules')}
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
                 {activeModulesMeta.length === 0 ? (
-                  <span style={{ fontSize: 12.5, color: colors.textMuted }}>Aucun module actif</span>
+                  <span style={{ fontSize: 12.5, color: colors.textMuted }}>{t('more.noActiveModules')}</span>
                 ) : (
                   activeModulesMeta.map((m) => (
                     <Badge key={m.code} label={m.label} tone="info" />
@@ -457,7 +480,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
               </div>
 
               <div style={{ fontSize: 12, fontWeight: 700, color: colors.textMuted, marginBottom: 6 }}>
-                Permissions effectives
+                {t('more.permissions')}
               </div>
               <div>
                 {grantedPermissions.map((p) => (
@@ -478,10 +501,10 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
                     <Badge
                       label={
                         p.level === NIVEAU.ECRITURE
-                          ? 'Écriture'
+                          ? t('more.write')
                           : p.level === NIVEAU.LECTURE
-                            ? 'Lecture'
-                            : 'Aucun'
+                            ? t('more.read')
+                            : t('more.none')
                       }
                       tone={
                         p.level === NIVEAU.ECRITURE
@@ -515,10 +538,10 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
             marginBottom: 10,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Bell size={18} color={colors.primary} />
             <span style={{ fontSize: 15, fontWeight: 500, color: colors.text }}>
-              Notifications & Alertes
+              {t('more.notifications')}
             </span>
           </div>
           <ChevronRight size={18} color={colors.textMuted} />
@@ -544,7 +567,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <Compass size={18} color={colors.primary} />
             <span style={{ fontSize: 15, fontWeight: 500, color: colors.text }}>
-              Revoir le guide de prise en main
+              {t('more.reopenGuide')}
             </span>
           </div>
           <ChevronRight size={18} color={colors.textMuted} />
@@ -574,17 +597,17 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
             <FileCheck2 size={18} color={consentRecord ? colors.success : colors.warning} />
             <div>
               <div style={{ fontSize: 15, fontWeight: 600, color: colors.text }}>
-                Consentement & Signature électronique
+                {t('more.consentSignature')}
               </div>
               <div style={{ fontSize: 12, color: colors.textMuted }}>
                 {consentRecord?.signed_at
-                  ? `Signé le ${new Date(consentRecord.signed_at).toLocaleDateString('fr-FR')}`
-                  : 'À lire et signer électroniquement'}
+                  ? `${t('more.signedOn')} ${new Date(consentRecord.signed_at).toLocaleDateString(lang === 'en' ? 'en-US' : 'fr-FR')}`
+                  : t('more.toSignHint')}
               </div>
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Badge label={consentRecord ? 'Signé' : 'À signer'} tone={consentRecord ? 'success' : 'warning'} />
+            <Badge label={consentRecord ? t('more.signed') : t('more.toSign')} tone={consentRecord ? 'success' : 'warning'} />
             <ChevronRight size={18} color={colors.textMuted} />
           </div>
         </button>
@@ -611,7 +634,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <KeyRound size={18} color={colors.textMuted} />
           <span style={{ fontSize: 15, fontWeight: 500, color: colors.text }}>
-            Changer mon mot de passe
+            {t('more.changePassword')}
           </span>
         </div>
         <ChevronRight size={18} color={colors.textMuted} />
@@ -635,7 +658,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <Shield size={18} color={colors.primary} />
           <span style={{ fontSize: 15, fontWeight: 500, color: colors.text }}>
-            Confidentialité &amp; protection des données
+            {t('more.privacyData')}
           </span>
         </div>
         <ChevronRight size={18} color={colors.textMuted} />
@@ -660,7 +683,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <UserX size={18} color={colors.danger} />
             <span style={{ fontSize: 15, fontWeight: 500, color: colors.dangerText }}>
-              Demander la suppression de mon compte
+              {t('more.requestDeletion')}
             </span>
           </div>
           <ChevronRight size={18} color={colors.textMuted} />
@@ -671,14 +694,14 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
       {!employeeSelf && (
         <Card>
           <div style={{ fontSize: 14, fontWeight: 700, color: colors.text, marginBottom: 8 }}>
-            Maintenance & session
+            {t('more.maintenance')}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: colors.textMuted, marginBottom: 4 }}>
             <Server size={13} />
             <span style={{ wordBreak: 'break-all' }}>{serverUrl}</span>
           </div>
           <div style={{ fontSize: 12, color: colors.textMuted, marginBottom: 12 }}>
-            Version application : 1.0.0
+            {t('more.appVersion')}
           </div>
           <button
             type="button"
@@ -701,7 +724,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
             }}
           >
             <Trash2 size={14} color={colors.textMuted} />
-            <span>{clearingCache ? 'Resynchronisation...' : 'Vider le cache local et resynchroniser'}</span>
+            <span>{clearingCache ? t('more.clearingCache') : t('more.clearCache')}</span>
           </button>
         </Card>
       )}
@@ -720,7 +743,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
         }}
       >
         <LogOut size={16} />
-        <span>Se déconnecter</span>
+        <span>{t('more.logout')}</span>
       </button>
 
       {/* Modal changement mot de passe */}
@@ -728,7 +751,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
         <div className="modal-backdrop">
           <div className="modal-sheet">
             <h3 style={{ margin: '0 0 14px', fontSize: 19, color: colors.primary, textAlign: 'center' }}>
-              Changer mon mot de passe
+              {t('more.changePassword')}
             </h3>
             {!!modalErr && (
               <div className="toast-banner toast-error">
@@ -740,7 +763,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
                 <input
                   className="input"
                   type={showOld ? 'text' : 'password'}
-                  placeholder="Ancien mot de passe *"
+                  placeholder={t('more.oldPwdPlaceholder')}
                   required
                   value={oldPwd}
                   onChange={(e) => setOldPwd(e.target.value)}
@@ -769,7 +792,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
                 <input
                   className="input"
                   type={showNew ? 'text' : 'password'}
-                  placeholder="Nouveau mot de passe * (8 caractères min.)"
+                  placeholder={t('more.newPwdPlaceholder')}
                   required
                   minLength={8}
                   value={newPwd}
@@ -799,7 +822,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
                 <input
                   className="input"
                   type={showConfirm ? 'text' : 'password'}
-                  placeholder="Confirmer le nouveau mot de passe *"
+                  placeholder={t('more.confirmPwdPlaceholder')}
                   required
                   value={confirmPwd}
                   onChange={(e) => setConfirmPwd(e.target.value)}
@@ -826,10 +849,10 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
 
               <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, fontSize: 12 }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: pwdLenOk ? colors.successText : colors.textMuted }}>
-                  <Check size={13} /> 8 caractères min.
+                  <Check size={13} /> {t('more.minChars')}
                 </span>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: pwdMatchOk ? colors.successText : colors.textMuted }}>
-                  <Check size={13} /> Correspondance
+                  <Check size={13} /> {t('more.matchOk')}
                 </span>
               </div>
 
@@ -839,7 +862,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
                 style={{ backgroundColor: colors.primary }}
                 disabled={savingPwd}
               >
-                {savingPwd ? <span className="spinner-sm" /> : 'Mettre à jour'}
+                {savingPwd ? <span className="spinner-sm" /> : t('more.updateBtn')}
               </button>
               <button
                 type="button"
@@ -854,7 +877,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
                   cursor: 'pointer',
                 }}
               >
-                Annuler
+                {t('common.cancel')}
               </button>
             </form>
           </div>
@@ -866,10 +889,10 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
         <div className="modal-backdrop">
           <div className="modal-sheet" style={{ maxWidth: 400 }}>
             <h3 style={{ margin: '0 0 8px', fontSize: 18, color: colors.text }}>
-              Se déconnecter ?
+              {t('more.logoutTitle')}
             </h3>
             <p style={{ margin: '0 0 16px', fontSize: 13.5, color: colors.textMuted }}>
-              Vous devrez saisir votre email et votre mot de passe lors de votre prochaine connexion.
+              {t('more.logoutConfirm')}
             </p>
             <div style={{ display: 'flex', gap: 10 }}>
               <button
@@ -886,7 +909,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
                   cursor: 'pointer',
                 }}
               >
-                Annuler
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -905,7 +928,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
                   cursor: 'pointer',
                 }}
               >
-                Confirmer
+                {t('common.confirm')}
               </button>
             </div>
           </div>
@@ -928,16 +951,16 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
         <div className="modal-backdrop">
           <div className="modal-sheet" style={{ maxWidth: 440 }}>
             <h3 style={{ margin: '0 0 8px', fontSize: 18, color: colors.danger }}>
-              Demander la suppression du compte
+              {t('more.deleteTitle')}
             </h3>
             <p style={{ margin: '0 0 12px', fontSize: 13, color: colors.textMuted, lineHeight: '19px' }}>
-              Conformément aux règles de confidentialité, votre demande de suppression et d&apos;effacement de compte sera transmise à l&apos;administrateur de votre entreprise et au support.
+              {t('more.deleteDesc')}
             </p>
             <form onSubmit={handleRequestAccountDeletion}>
               <textarea
                 className="input"
                 rows={3}
-                placeholder="Motif éventuel (départ de l’entreprise, retrait du consentement...)"
+                placeholder={t('more.deletePlaceholder')}
                 value={deleteReason}
                 onChange={(e) => setDeleteReason(e.target.value)}
                 style={{ marginBottom: 12, resize: 'vertical' }}
@@ -957,7 +980,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
                     cursor: 'pointer',
                   }}
                 >
-                  Annuler
+                  {t('common.cancel')}
                 </button>
                 <button
                   type="submit"
@@ -973,7 +996,7 @@ export default function MoreScreen({ onOpenNotifications, onReopenGuide }) {
                     cursor: 'pointer',
                   }}
                 >
-                  {sendingDeleteReq ? 'Envoi...' : 'Confirmer la demande'}
+                  {sendingDeleteReq ? t('login.sending') : t('more.confirmRequest')}
                 </button>
               </div>
             </form>

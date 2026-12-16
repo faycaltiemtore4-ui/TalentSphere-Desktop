@@ -18,7 +18,8 @@ import {
 import { isRecentlyMutatedLocally } from '../utils/notifyBus';
 import { isTerminalOnline } from '../utils/terminalUtils';
 
-const POLL_INTERVAL_MS = 10000;
+const POLL_INTERVAL_MS = 30000;
+const MAX_BACKOFF_MS = 120000;
 const SLOW_POLL_EVERY_N_TICKS = 3;
 
 function pointageKey(pt) {
@@ -41,7 +42,8 @@ export default function LiveActivityMonitor() {
   const { selectedEntId } = useSelectedScope();
   const notifCtx = useNotifications();
 
-  const { user, token } = authCtx;
+  const { user, token, isAuthenticated } = authCtx;
+  const authed = Boolean(user?.id && (isAuthenticated || token));
   const role = user?.role;
   const isSuperAdmin = role === ROLES.SUPERADMIN;
   const isTechnician = role === ROLES.TECHNICIEN;
@@ -89,7 +91,7 @@ export default function LiveActivityMonitor() {
   };
 
   useEffect(() => {
-    if (!token || !user?.id) return undefined;
+    if (!authed) return undefined;
 
     if (stateRef.current.userId !== user.id) {
       stateRef.current = {
@@ -115,6 +117,8 @@ export default function LiveActivityMonitor() {
 
     let cancelled = false;
     let running = false;
+    let timerId = null;
+    let errorStreak = 0;
 
     const emitIfAllowed = (evt, entityId) => {
       const { authCtx: ac, accessScope: sc, notifCtx: nc } = latestDepsRef.current;
@@ -124,10 +128,20 @@ export default function LiveActivityMonitor() {
       nc.notify({ ...evt, markHandled: false });
     };
 
+    const scheduleNext = (delayMs) => {
+      if (cancelled) return;
+      if (timerId) clearTimeout(timerId);
+      timerId = setTimeout(tick, delayMs);
+    };
+
     const tick = async () => {
       if (cancelled || running) return;
-      if (typeof document !== 'undefined' && document.hidden) return;
+      if (typeof document !== 'undefined' && document.hidden) {
+        scheduleNext(POLL_INTERVAL_MS);
+        return;
+      }
       running = true;
+      let hadError = false;
       try {
         const deps = latestDepsRef.current;
         const st = stateRef.current;
@@ -168,7 +182,7 @@ export default function LiveActivityMonitor() {
               }
             }
           } catch {
-            /* ignore polling network hiccup */
+            hadError = true;
           }
         }
 
@@ -192,7 +206,7 @@ export default function LiveActivityMonitor() {
               }
             }
           } catch {
-            /* ignore */
+            hadError = true;
           }
         }
 
@@ -281,7 +295,7 @@ export default function LiveActivityMonitor() {
                 }
               }
             } catch {
-              /* ignore */
+              hadError = true;
             }
           }
         }
@@ -359,7 +373,7 @@ export default function LiveActivityMonitor() {
               }
             }
           } catch {
-            /* ignore */
+            hadError = true;
           }
         }
 
@@ -401,7 +415,7 @@ export default function LiveActivityMonitor() {
               }
             }
           } catch {
-            /* ignore */
+            hadError = true;
           }
         }
 
@@ -454,36 +468,41 @@ export default function LiveActivityMonitor() {
               }
             }
           } catch {
-            /* ignore */
+            hadError = true;
           }
         }
 
         st.bootstrapped = true;
       } finally {
         running = false;
+        errorStreak = hadError ? Math.min(4, errorStreak + 1) : 0;
+        const nextDelay = hadError
+          ? Math.min(MAX_BACKOFF_MS, POLL_INTERVAL_MS * Math.pow(2, errorStreak - 1))
+          : POLL_INTERVAL_MS;
+        scheduleNext(nextDelay);
       }
     };
 
     const handleVisibility = () => {
       if (typeof document !== 'undefined' && !document.hidden) {
+        errorStreak = 0;
         tick();
       }
     };
 
     tick();
-    const intervalId = setInterval(tick, POLL_INTERVAL_MS);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', handleVisibility);
     }
 
     return () => {
       cancelled = true;
-      clearInterval(intervalId);
+      if (timerId) clearTimeout(timerId);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibility);
       }
     };
-  }, [token, user?.id]);
+  }, [authed, user?.id]);
 
   return null;
 }

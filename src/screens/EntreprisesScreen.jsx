@@ -1,10 +1,11 @@
 import React, { useState, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Building2, MapPin, Users, Cpu, Search } from 'lucide-react';
-import { createEntreprise } from '../services/entreprises';
+import { Building2, MapPin, Users, Cpu, Search, CheckSquare, Square } from 'lucide-react';
+import { createEntreprise, activerModule } from '../services/entreprises';
 import { useEntreprisesWithModules } from '../features/entreprises/hooks';
 import { useAuth } from '../hooks/useAuth';
 import { ACCESS, isAllowed } from '../config/access';
+import { MODULE_REGISTRY } from '../modules/registry';
 import { useScope } from '../context/ScopeContext';
 import { Loading } from '../components/feedback/States';
 import Badge from '../components/ui/Badge';
@@ -35,7 +36,14 @@ export default function EntreprisesScreen({ navigation }) {
   const [adresse, setAdresse] = useState('');
   const [telephone, setTelephone] = useState('');
   const [contact, setContact] = useState('');
+  const [selectedModules, setSelectedModules] = useState([]);
   const [feedback, setFeedback] = useState(null);
+
+  const toggleSelectedModule = (code) => {
+    setSelectedModules((prev) =>
+      prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
+    );
+  };
 
   const filteredEntreprises = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -55,22 +63,85 @@ export default function EntreprisesScreen({ navigation }) {
     }
     setSaving(true);
     try {
-      const created = await createEntreprise({ nom, adresse, telephone, contact }, token);
-      if (created?.id) selectEntreprise(String(created.id));
+      const created = await createEntreprise(
+        {
+          nom: nom.trim(),
+          adresse: adresse.trim(),
+          telephone: telephone.trim(),
+          contact: contact.trim(),
+        },
+        token
+      );
+      let activatedCodes = [];
+      let failedCodes = [];
+      if (created?.id && selectedModules.length > 0) {
+        const results = await Promise.allSettled(
+          selectedModules.map((code) => activerModule(created.id, code, token))
+        );
+        results.forEach((res, idx) => {
+          const code = selectedModules[idx];
+          if (res.status === 'fulfilled') activatedCodes.push(code);
+          else failedCodes.push(code);
+        });
+      }
+      if (created?.id) {
+        const keyId = String(created.id);
+        selectEntreprise(keyId);
+        const activeSet = new Set(activatedCodes);
+        qc.setQueryData(
+          ['entreprise-modules', keyId],
+          MODULE_REGISTRY.map((m) => ({
+            code: m.code,
+            nom: m.label,
+            description: m.description,
+            active: activeSet.has(m.code),
+          }))
+        );
+        qc.setQueryData(['entreprises'], (old) => {
+          const entry = { ...created, modules_actifs: activatedCodes };
+          if (!Array.isArray(old)) return [entry];
+          const exists = old.some((item) => String(item.id) === keyId);
+          return exists
+            ? old.map((item) => (String(item.id) === keyId ? { ...item, ...entry } : item))
+            : [entry, ...old];
+        });
+      }
       markLocalEntityMutation('entreprise', created?.id);
-      setFeedback({ type: 'success', message: 'Entreprise créée et sélectionnée par défaut !' });
-      notify({
-        nature: 'entreprise',
-        tone: 'success',
-        title: 'Entreprise créée',
-        message: nom,
-      });
+      if (failedCodes.length > 0) {
+        const failedLabels = failedCodes.map((c) => MODULE_LABELS[c] || c).join(', ');
+        setFeedback({
+          type: 'error',
+          message: `Entreprise créée, mais échec d'activation pour : ${failedLabels}`,
+        });
+        notify({
+          nature: 'entreprise',
+          tone: 'warning',
+          title: 'Entreprise créée (activation partielle)',
+          message: `Modules non activés : ${failedLabels}`,
+        });
+      } else {
+        setFeedback({
+          type: 'success',
+          message:
+            activatedCodes.length > 0
+              ? `Entreprise créée avec ${activatedCodes.length} module(s) activé(s) !`
+              : 'Entreprise créée et sélectionnée par défaut !',
+        });
+        notify({
+          nature: 'entreprise',
+          tone: 'success',
+          title: 'Entreprise créée',
+          message: nom.trim(),
+        });
+      }
       setModalVisible(false);
       setNom('');
       setAdresse('');
       setTelephone('');
       setContact('');
+      setSelectedModules([]);
       qc.invalidateQueries({ queryKey: ['entreprises'] });
+      qc.invalidateQueries({ queryKey: ['entreprise-modules'] });
       entQuery.refetch();
     } catch (error) {
       const msg = error.response?.data?.error || 'Erreur de création';
@@ -286,6 +357,46 @@ export default function EntreprisesScreen({ navigation }) {
                 onChange={(e) => setContact(e.target.value)}
                 placeholder="Ex: contact@entreprise.com"
               />
+              <label style={{ display: 'block', fontSize: 14, fontWeight: 700, color: colors.textMuted, marginBottom: 6, marginTop: 4 }}>
+                Modules à activer
+              </label>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 12 }}>
+                {MODULE_REGISTRY.map((mod) => {
+                  const checked = selectedModules.includes(mod.code);
+                  return (
+                    <button
+                      key={mod.code}
+                      type="button"
+                      onClick={() => toggleSelectedModule(mod.code)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        padding: '10px 12px',
+                        borderRadius: 8,
+                        border: `1px solid ${checked ? mod.color : colors.border}`,
+                        backgroundColor: checked ? `${mod.color}14` : colors.surfaceMuted,
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                      }}
+                    >
+                      {checked ? (
+                        <CheckSquare size={18} color={mod.color} style={{ flexShrink: 0 }} />
+                      ) : (
+                        <Square size={18} color={colors.textMuted} style={{ flexShrink: 0 }} />
+                      )}
+                      <div style={{ flex: 1 }}>
+                        <div style={{ fontSize: 13.5, fontWeight: 700, color: colors.text }}>
+                          {mod.label}
+                        </div>
+                        <div style={{ fontSize: 11.5, color: colors.textMuted, marginTop: 1 }}>
+                          {mod.description}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
               <button
                 type="submit"
                 className="btn"
@@ -296,7 +407,10 @@ export default function EntreprisesScreen({ navigation }) {
               </button>
               <button
                 type="button"
-                onClick={() => setModalVisible(false)}
+                onClick={() => {
+                  setModalVisible(false);
+                  setSelectedModules([]);
+                }}
                 style={{
                   width: '100%',
                   padding: 14,
