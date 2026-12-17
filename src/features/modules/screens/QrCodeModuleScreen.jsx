@@ -1,4 +1,4 @@
-import { QrRhInbox } from '../../../components/QrRhEnrollment';
+
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -832,10 +832,6 @@ export default function QrCodeModuleScreen({ activeTab = 'sites_qr', onNavigateA
           showSite
           showDept={activeTab === 'enrolement_mobile'}
         />
-      )}
-
-      {activeTab === 'enrolement_mobile' && targetEntId && [ROLES.SUPERADMIN, ROLES.ADMIN, ROLES.RH].includes(user?.role) && (
-        <QrRhInbox key={targetEntId} entrepriseId={targetEntId} siteId={selectedSiteId} />
       )}
 
       {(activeTab === 'sites_qr' || activeTab === 'enrolement_mobile') && (

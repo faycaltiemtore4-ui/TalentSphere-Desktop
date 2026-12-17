@@ -23,13 +23,38 @@ export function QrRhEmployee({ parsed, onDone, onFallback }) {
   });
   const [completed, setCompleted] = useState(false);
   const [notice, setNotice] = useState('');
+
+  const finishEnrollment = (data) => {
+    saveEnrolledMobileInfo({
+      employe_id: data.employe.id, entreprise_id: data.entreprise_id, site_id: data.site_id,
+      nom: data.employe.nom || '', device_id: deviceId, enrolled_at: new Date().toISOString(),
+    });
+    savePending(null);
+    setPending(null);
+    setCompleted(true);
+  };
+
+  const claim = useMutation({
+    mutationFn: async ({ id, secret }) => (await client.post(base + '/' + encodeURIComponent(id) + '/claim',
+      { secret, device_id: deviceId }, { skipAuthLogout: true })).data,
+    onSuccess: (data) => {
+      if (data.status === 'pending') { setNotice('Encore indisponible. Cliquez sur « Terminer l’enrôlement ».'); return; }
+      if (data.status !== 'approved' || !data.employe?.id) { setNotice('Enrôlement indisponible. Scannez à nouveau votre QR Code.'); return; }
+      finishEnrollment(data);
+    },
+  });
+
   const submit = useMutation({
     mutationFn: async () => (await client.post(base + '/request',
       { token: parsed.raw, device_id: deviceId }, { skipAuthLogout: true })).data,
     onSuccess: (data) => {
+      // Enrôlement automatique : le scan lie le téléphone sans approbation RH.
+      if (data?.already_enrolled) { finishEnrollment(data); return; }
+      if (!data?.id || !data?.secret) { setNotice('Réponse inattendue du serveur. Scannez à nouveau votre QR Code.'); return; }
       const next = { ...data, token: parsed.raw };
       savePending(next);
       setPending(next);
+      claim.mutate({ id: data.id, secret: data.secret });
     },
     onError: (err) => {
       if (onFallback && [401, 403, 404, 405, 501].includes(err?.status)) {
@@ -37,21 +62,7 @@ export function QrRhEmployee({ parsed, onDone, onFallback }) {
       }
     },
   });
-  const claim = useMutation({
-    mutationFn: async () => (await client.post(base + '/' + encodeURIComponent(pending.id) + '/claim',
-      { secret: pending.secret, device_id: deviceId }, { skipAuthLogout: true })).data,
-    onSuccess: (data) => {
-      if (data.status === 'pending') { setNotice('Les RH n’ont pas encore approuvé ce téléphone.'); return; }
-      if (data.status !== 'approved' || !data.employe?.id) { setNotice('Demande indisponible. Demandez un nouveau QR aux RH.'); return; }
-      saveEnrolledMobileInfo({
-        employe_id: data.employe.id, entreprise_id: data.entreprise_id, site_id: data.site_id,
-        nom: data.employe.nom || '', device_id: deviceId, enrolled_at: new Date().toISOString(),
-      });
-      savePending(null);
-      setPending(null);
-      setCompleted(true);
-    },
-  });
+
   const copyLink = async () => {
     try {
       const url = buildUniversalQrUrl(parsed.raw, getPublicQrBaseUrl());
@@ -67,17 +78,16 @@ export function QrRhEmployee({ parsed, onDone, onFallback }) {
         <p>Vous pouvez maintenant scanner le QR du site et pointer dans ce même navigateur, sans saisir d’identifiants.</p>
       ) : pending ? (
         <>
-          <p>Montrez ce code aux RH pour qu’ils vérifient votre demande :</p>
-          <p><strong data-testid="qr-rh-phone-code">{pending.match_code}</strong></p>
-          <p>Gardez cet onglet ouvert. Après approbation, cliquez ci-dessous.</p>
-          <button className="btn btn-primary" type="button" disabled={claim.isPending} onClick={() => { setNotice(''); claim.mutate(); }}>Vérifier l’approbation</button>
+          <p>Finalisation de l’enrôlement…</p>
+          <p>Gardez cet onglet ouvert, puis cliquez ci-dessous si ce n’est pas encore terminé.</p>
+          <button className="btn btn-primary" type="button" disabled={claim.isPending} onClick={() => { setNotice(''); claim.mutate({ id: pending.id, secret: pending.secret }); }}>Terminer l’enrôlement</button>
         </>
       ) : parsed.expired ? (
         <p>Ce QR a expiré. Demandez un nouveau QR aux RH.</p>
       ) : (
         <>
-          <p>Aucun identifiant n’est nécessaire. Ouvrez d’abord ce lien dans le navigateur que vous utiliserez pour pointer.</p>
-          <button className="btn btn-primary" type="button" disabled={submit.isPending || !deviceId} onClick={() => { setNotice(''); submit.mutate(); }}>Demander l’approbation RH</button>
+          <p>Aucune autorisation n’est nécessaire : votre téléphone sera lié immédiatement après cette étape.</p>
+          <button className="btn btn-primary" type="button" disabled={submit.isPending || !deviceId} onClick={() => { setNotice(''); submit.mutate(); }}>Enrôler ce téléphone</button>
           <button className="btn" type="button" onClick={copyLink}>Copier le lien pour Chrome ou Safari</button>
         </>
       )}

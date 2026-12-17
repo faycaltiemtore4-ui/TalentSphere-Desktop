@@ -62,7 +62,8 @@ function isTodayClock(raw) {
 export default function QrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
   const parsed = parseQrPayload(rawQr);
   const [rhFlowBypassed, setRhFlowBypassed] = useState(false);
-  if (isWebBrowser() && parsed.kind === 'enroll' && parsed.signed && !rhFlowBypassed) {
+  // QR d'enrôlement statique OU signé : le flux web s'affiche dans les deux cas.
+  if (isWebBrowser() && parsed.kind === 'enroll' && !rhFlowBypassed) {
     return (
       <QrRhEmployee
         key={parsed.raw}
@@ -229,23 +230,22 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
             { token: payload.qr_token, device_id: payload.device_id },
             { skipAuthLogout: true }
           );
-          return { ...data, rhApprovalPending: true };
+          // Enrôlement automatique : le claim lie immédiatement le téléphone.
+          if (data?.already_enrolled) return data;
+          const { data: claimed } = await client.post(
+            '/api/qr-enrolements/' + encodeURIComponent(data.id) + '/claim',
+            { secret: data.secret, device_id: payload.device_id },
+            { skipAuthLogout: true }
+          );
+          if (claimed?.status !== 'approved') {
+            throw new Error(claimed?.message || 'Enrôlement indisponible. Réessayez dans un instant.');
+          }
+          return claimed;
         }
         throw err;
       }
     },
     onSuccess: async (res, vars) => {
-      if (res?.rhApprovalPending) {
-        setServerAuthBlocked(false);
-        setActionResult({
-          type: 'success',
-          title: "Demande d'enrôlement envoyée aux RH",
-          message: res?.match_code
-            ? `Code de vérification à montrer aux RH : ${res.match_code}. Dès validation, votre téléphone sera lié.`
-            : "Demande envoyée aux RH pour validation de votre téléphone.",
-        });
-        return;
-      }
       setServerAuthBlocked(false);
       if (res?.token && !isWebCookieAuthMode()) {
         setAuthToken(res.token);
