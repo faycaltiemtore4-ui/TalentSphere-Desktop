@@ -385,7 +385,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
           type: 'error',
           title: 'Téléphone non enrôlé',
           message:
-            "Ce navigateur n'est pas encore associé à votre fiche employé. Faites scanner votre QR Code RH (fourni par les RH) pour lier ce téléphone automatiquement, puis scannez à nouveau le QR du site pour pointer.",
+            "Ce navigateur n'est pas encore associé à votre fiche employé. Faites scanner votre QR Code RH (fourni par les RH) : c'est une étape unique par navigateur (la liaison vaut 90 jours), puis scannez à nouveau le QR du site pour pointer.",
         });
         return;
       }
