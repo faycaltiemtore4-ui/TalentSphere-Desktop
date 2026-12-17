@@ -33,6 +33,8 @@ import {
   getEnrolledMobileInfo,
   saveEnrolledMobileInfo,
   enqueueOfflineClock,
+  getOfflineClockQueue,
+  removeOfflineClockById,
 } from '../utils/deviceGeo';
 import { qrMetaFromWebUrl } from '../utils/qrWebLink';
 import {
@@ -137,8 +139,10 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
 
   // QR de site permanent : pointage possible sans connexion ni signature.
   const canAttemptClock = Boolean(authed || (parsed.kind === 'clock' && parsed.valid && !parsed.expired));
+  // QR permanent (statique) OU signé : le lien de repli navigateur est proposé
+  // dans les deux cas (contournement des navigateurs intégrés sans GPS).
   const scanLink =
-    parsed.signed && !parsed.expired
+    parsed.valid && !parsed.expired
       ? buildUniversalQrUrl(parsed.raw, getPublicQrBaseUrl(), matchedSite)
       : '';
   const copyBrowserLink = async () => {
@@ -304,6 +308,40 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
     });
   }, [authed, parsed, deviceId, user?.entreprise_id, enrollMutation, actionResult]);
 
+  // File hors-ligne web : renvoi automatique des pointages en attente.
+  // La déduplication serveur par event_id garantit qu'aucun doublon n'est créé.
+  const flushQueuedClocks = async () => {
+    const queue = getOfflineClockQueue();
+    if (queue.length === 0) return 0;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return 0;
+    let sent = 0;
+    for (const entry of queue) {
+      try {
+        await pointagesApi.pointageMobile(entry.payload, { skipAuthLogout: true });
+        removeOfflineClockById(entry.id);
+        sent += 1;
+      } catch (err) {
+        if (err?.status === 401) {
+          // Enrôlement expiré/supprimé : inutile de retenter ce pointage.
+          removeOfflineClockById(entry.id);
+        }
+        // Sinon : serveur momentanément indisponible, on garde pour plus tard.
+      }
+    }
+    return sent;
+  };
+
+  // Au retour sur la page (et dès que le réseau revient), on synchronise la file.
+  useEffect(() => {
+    if (parsed.kind !== 'clock') return undefined;
+    flushQueuedClocks().catch(() => {});
+    const onOnline = () => {
+      flushQueuedClocks().catch(() => {});
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [parsed.kind]);
+
   const clockMutation = useMutation({
     mutationFn: (payload) =>
       pointagesApi.pointageMobile(payload, { skipAuthLogout: !authed }),
@@ -361,11 +399,18 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
           site_nom: matchedSite?.nom || 'Site',
           payload: { ...payload, horodatage: payload?.horodatage || new Date().toISOString() },
         });
+        // Un serveur Render éteint met parfois ~60 s à se réveiller : on
+        // retente la synchronisation en arrière-plan tant que la page est ouverte.
+        [8000, 25000, 60000].forEach((delayMs) => {
+          setTimeout(() => {
+            flushQueuedClocks().catch(() => {});
+          }, delayMs);
+        });
         setActionResult({
           type: 'success',
           title: 'Pointage sauvegardé hors ligne',
           message:
-            'Connexion momentanément indisponible — votre pointage sera synchronisé automatiquement dès le retour du réseau.',
+            'Connexion momentanément indisponible — votre pointage sera synchronisé automatiquement dès que le serveur sera de nouveau disponible.',
         });
         return;
       }
