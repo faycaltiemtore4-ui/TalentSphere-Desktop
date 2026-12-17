@@ -15,8 +15,12 @@ import { colors } from '../theme/colors';
 export default function InstallationAssistantScreen({ route, navigation }) {
   const qc = useQueryClient();
   const { entrepriseId: initialEntrepriseId } = route.params || {};
-  const { user } = useAuth();
+  const { user, permissions } = useAuth();
   const canSignPv = user?.role === ROLES.SUPERADMIN || user?.role === ROLES.TECHNICIEN;
+  // Le code BIOS relève du superadmin : le technicien installe (sites,
+  // départements, appairage, enrôlements) mais ne génère pas les codes.
+  const canGenerateBios =
+    user?.role === ROLES.SUPERADMIN || Number(permissions?.generer_bios ?? 0) >= 2;
   const { selectedEntId, selectEntreprise } = useScope();
 
   const [step, setStep] = useState(1);
@@ -437,43 +441,72 @@ export default function InstallationAssistantScreen({ route, navigation }) {
           <h2 style={{ fontSize: 22, fontWeight: 700, color: colors.text, marginBottom: 8, marginTop: 0 }}>
             3. Département (facultatif)
           </h2>
-          <p style={{ fontSize: 13, color: colors.textMuted, marginTop: 0, marginBottom: 14 }}>
-            Une pointeuse est prioritairement rattachée au site. Vous pouvez générer son code BIOS directement pour le site entier ou choisir un département précis.
-          </p>
-          <button
-            type="button"
-            onClick={() => handleGenerateCode(null)}
-            style={{
-              width: '100%',
-              backgroundColor: colors.primary,
-              color: '#fff',
-              padding: 14,
-              borderRadius: 8,
-              border: 'none',
-              fontSize: 15,
-              fontWeight: 700,
-              cursor: 'pointer',
-              marginBottom: 14,
-            }}
-          >
-            ⚡ Générer pour le site entier (sans département)
-          </button>
-          {departements.map((dept) => (
-            <div
-              key={dept.id}
-              onClick={() => handleGenerateCode(dept.id)}
-              style={{
-                backgroundColor: colors.card,
-                padding: 15,
-                borderRadius: 8,
-                marginBottom: 8,
-                border: `2px solid ${selectedDepartement === dept.id ? colors.primary : colors.border}`,
-                cursor: 'pointer',
-              }}
-            >
-              <div style={{ fontSize: 16, fontWeight: 600, color: colors.text }}>{dept.nom}</div>
-            </div>
-          ))}
+          {canGenerateBios ? (
+            <>
+              <p style={{ fontSize: 13, color: colors.textMuted, marginTop: 0, marginBottom: 14 }}>
+                Une pointeuse est prioritairement rattachée au site. Vous pouvez générer son code BIOS directement pour le site entier ou choisir un département précis.
+              </p>
+              <button
+                type="button"
+                onClick={() => handleGenerateCode(null)}
+                style={{
+                  width: '100%',
+                  backgroundColor: colors.primary,
+                  color: '#fff',
+                  padding: 14,
+                  borderRadius: 8,
+                  border: 'none',
+                  fontSize: 15,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  marginBottom: 14,
+                }}
+              >
+                ⚡ Générer pour le site entier (sans département)
+              </button>
+              {departements.map((dept) => (
+                <div
+                  key={dept.id}
+                  onClick={() => handleGenerateCode(dept.id)}
+                  style={{
+                    backgroundColor: colors.card,
+                    padding: 15,
+                    borderRadius: 8,
+                    marginBottom: 8,
+                    border: `2px solid ${selectedDepartement === dept.id ? colors.primary : colors.border}`,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <div style={{ fontSize: 16, fontWeight: 600, color: colors.text }}>{dept.nom}</div>
+                </div>
+              ))}
+            </>
+          ) : (
+            <>
+              <p style={{ fontSize: 13, color: colors.textMuted, marginTop: 0, marginBottom: 14 }}>
+                Le code BIOS est généré par le superadmin : il a été informé de la création du site et génère le code de la pointeuse. Une fois le code reçu, saisissez-le dans la pointeuse pour poursuivre l&apos;installation (Wi-Fi, MQTT, appairage).
+              </p>
+              {departements.length > 0 && (
+                <div style={{ marginBottom: 8 }}>
+                  <div style={{ fontSize: 13, color: colors.textMuted, marginBottom: 6 }}>Départements du site :</div>
+                  {departements.map((dept) => (
+                    <div
+                      key={dept.id}
+                      style={{
+                        backgroundColor: colors.card,
+                        padding: 15,
+                        borderRadius: 8,
+                        marginBottom: 8,
+                        border: `2px solid ${colors.border}`,
+                      }}
+                    >
+                      <div style={{ fontSize: 16, fontWeight: 600, color: colors.text }}>{dept.nom}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
           <button
             type="button"
             onClick={() => setModalDeptVisible(true)}

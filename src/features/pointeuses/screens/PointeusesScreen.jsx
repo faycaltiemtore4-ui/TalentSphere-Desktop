@@ -47,6 +47,7 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
   const isSuperAdmin = user?.role === ROLES.SUPERADMIN;
   const isGlobal = [ROLES.SUPERADMIN, ROLES.TECHNICIEN].includes(user?.role);
   const hasWritePointeuses = usePermission(PERMISSIONS.GERER_POINTEUSES, NIVEAU.ECRITURE);
+  const hasBiosPermission = usePermission(PERMISSIONS.GENERER_BIOS, NIVEAU.ECRITURE);
   const canWritePointeuses = isSuperAdmin || hasWritePointeuses;
   const canSignPv = isSuperAdmin || user?.role === ROLES.TECHNICIEN;
   const isRfidMode = moduleFilter === 'rfid';
@@ -395,11 +396,13 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
           </div>
         </div>
         <div style={{ fontSize: 14, color: colors.textMuted, lineHeight: '20px', marginBottom: 12 }}>
-          {isGlobal
+          {isSuperAdmin
             ? "Aucune entreprise n'a encore activé ce module. Activez-le dans Administration > Équipements & Licences."
-            : "Ce module n'est pas activé sur votre entreprise. Contactez votre administrateur."}
+            : isGlobal
+              ? "Aucune entreprise n'a encore activé ce module. Demandez au superadmin de l'activer."
+              : "Ce module n'est pas activé sur votre entreprise. Contactez votre administrateur."}
         </div>
-        {isGlobal && onNavigateAdmin && (
+        {isSuperAdmin && onNavigateAdmin && (
           <button type="button" className="btn" onClick={onNavigateAdmin}>
             Ouvrir Équipements & Licences
           </button>
@@ -502,7 +505,20 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
               <span>PV Client</span>
             </button>
           )}
-          <Can rule={isRfidMode && onNavigateAdmin ? ACCESS.equipements : ACCESS.genererBios}>
+          <Can
+            rule={
+              isRfidMode && onNavigateAdmin
+                ? ACCESS.equipements
+                : {
+                    // Le technicien garde l'accès à l'assistant d'installation
+                    // (sites, départements, appairage) même sans droit BIOS.
+                    anyOf: [
+                      { permission: 'generer_bios', niveau: 2 },
+                      { roles: [ROLES.TECHNICIEN] },
+                    ],
+                  }
+            }
+          >
             <button
               type="button"
               className="icon-btn"
@@ -1294,23 +1310,25 @@ export default function PointeusesScreen({ navigation, moduleFilter = '', onNavi
                   </div>
                 ) : (
                   <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmAction('reset_bios')}
-                      style={{
-                        flex: 1,
-                        padding: 9,
-                        borderRadius: 8,
-                        border: `1px solid ${colors.warningBorder}`,
-                        backgroundColor: colors.warningSoft,
-                        color: colors.warningText,
-                        fontSize: 12,
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {selectedIsRfid ? 'Regénérer code' : 'Regénérer BIOS'}
-                    </button>
+                    {hasBiosPermission && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmAction('reset_bios')}
+                        style={{
+                          flex: 1,
+                          padding: 9,
+                          borderRadius: 8,
+                          border: `1px solid ${colors.warningBorder}`,
+                          backgroundColor: colors.warningSoft,
+                          color: colors.warningText,
+                          fontSize: 12,
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {selectedIsRfid ? 'Regénérer code' : 'Regénérer BIOS'}
+                      </button>
+                    )}
                     {selected.statut === 'archive' ? (
                       <button
                         type="button"
