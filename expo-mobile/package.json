@@ -1,6 +1,6 @@
 {
   "name": "talentsphere-mobile",
-  "version": "1.0.8",
+  "version": "1.0.0",
   "main": "index.js",
   "dependencies": {
     "@expo/metro-runtime": "~58.0.18",

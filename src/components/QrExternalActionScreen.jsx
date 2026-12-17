@@ -18,20 +18,23 @@ import { useAuth } from '../hooks/useAuth';
 import { employesApi } from '../features/employes/api';
 import { pointagesApi } from '../features/pointages/api';
 import { pointeusesApi } from '../features/pointeuses/api';
-import { setAuthToken, isWebCookieAuthMode } from '../services/http/client';
+import client, { setAuthToken, isWebCookieAuthMode } from '../services/http/client';
+import { isWebBrowser } from '../utils/platform';
 import { secureStore } from '../services/storage/secureStore';
 import {
   parseQrPayload,
   buildUniversalQrUrl,
+  getPublicQrBaseUrl,
+  evaluateSiteGeofence,
   getOrCreateDeviceId,
   getMobilePlatformName,
   generateClockEventId,
   getBrowserPosition,
-  haversineDistanceMeters,
   getEnrolledMobileInfo,
   saveEnrolledMobileInfo,
   enqueueOfflineClock,
 } from '../utils/deviceGeo';
+import { qrMetaFromWebUrl } from '../utils/qrWebLink';
 import {
   resolveLoginCandidates,
   getLastLoginIdentifier,
@@ -56,20 +59,29 @@ function isTodayClock(raw) {
   );
 }
 
-export default function QrExternalActionScreen({ rawQr, onDone }) {
+export default function QrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
   const parsed = parseQrPayload(rawQr);
-  if (isWebCookieAuthMode() && parsed.kind === 'enroll' && parsed.signed) {
-    return <QrRhEmployee key={parsed.raw} parsed={parsed} onDone={onDone} />;
+  const [rhFlowBypassed, setRhFlowBypassed] = useState(false);
+  if (isWebBrowser() && parsed.kind === 'enroll' && parsed.signed && !rhFlowBypassed) {
+    return (
+      <QrRhEmployee
+        key={parsed.raw}
+        parsed={parsed}
+        onDone={onDone}
+        onFallback={() => setRhFlowBypassed(true)}
+      />
+    );
   }
-  return <ExistingQrExternalActionScreen rawQr={rawQr} onDone={onDone} />;
+  return <ExistingQrExternalActionScreen rawQr={rawQr} qrMeta={qrMeta} onDone={onDone} />;
 }
 
-function ExistingQrExternalActionScreen({ rawQr, onDone }) {
+function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
   const qc = useQueryClient();
   const { isAuthenticated, token, user, login, refreshProfile } = useAuth();
   const authed = Boolean(user && (isAuthenticated || token));
 
   const parsed = useMemo(() => parseQrPayload(rawQr), [rawQr]);
+  const resolvedQrMeta = useMemo(() => qrMeta || qrMetaFromWebUrl(rawQr), [qrMeta, rawQr]);
   const [deviceId] = useState(() => getOrCreateDeviceId());
   const [enrolledInfo, setEnrolledInfo] = useState(() => getEnrolledMobileInfo());
 
@@ -84,6 +96,7 @@ function ExistingQrExternalActionScreen({ rawQr, onDone }) {
   const [typePointage, setTypePointage] = useState('entree');
   const manualTypeRef = useRef(false);
   const autoEnrolledRef = useRef(false);
+  const pendingAutoClockRef = useRef(false);
   const [gpsStatus, setGpsStatus] = useState(null);
   const [checkingGps, setCheckingGps] = useState(false);
   const [actionResult, setActionResult] = useState(null);
@@ -93,14 +106,59 @@ function ExistingQrExternalActionScreen({ rawQr, onDone }) {
   const employeeSelfId = user?.employe_id ?? user?.employee_id ?? user?.employe?.id ?? null;
   const resolvedEmployeId =
     enrolledInfo?.employe_id || employeeSelfId || (parsed.kind === 'enroll' ? parsed.employe_id : null);
-  const canAttemptClock = Boolean(authed || (parsed.kind === "clock" && parsed.signed && !parsed.expired));
-  const scanLink = parsed.signed && !parsed.expired ? buildUniversalQrUrl(parsed.raw, window.location.origin) : '';
+  const sitesQuery = useQuery({
+    queryKey: ['qr-external-sites', authed, parsed.entreprise_id || user?.entreprise_id],
+    queryFn: () =>
+      pointeusesApi
+        .sitesForEntreprise(parsed.entreprise_id || user?.entreprise_id || undefined, {
+          skipAuthLogout: true,
+        })
+        .catch(() => []),
+    enabled: Boolean(parsed.kind === 'clock' && (authed || parsed.entreprise_id)),
+    retry: false,
+  });
+
+  const matchedSite = useMemo(() => {
+    const list = sitesQuery.data || [];
+    const serverSite = list.find((s) => String(s.id) === String(parsed.site_id)) || null;
+    if (serverSite) {
+      const serverHasGps =
+        serverSite.latitude != null &&
+        serverSite.longitude != null &&
+        serverSite.latitude !== '' &&
+        serverSite.longitude !== '' &&
+        Number.isFinite(Number(serverSite.latitude)) &&
+        Number.isFinite(Number(serverSite.longitude));
+      if (serverHasGps || !resolvedQrMeta) return serverSite;
+      return {
+        ...serverSite,
+        latitude: resolvedQrMeta.latitude,
+        longitude: resolvedQrMeta.longitude,
+        rayon_metres: serverSite.rayon_metres || resolvedQrMeta.rayon_metres || 100,
+      };
+    }
+    if (!parsed.site_id) return null;
+    return {
+      id: parsed.site_id,
+      entreprise_id: parsed.entreprise_id || user?.entreprise_id || undefined,
+      nom: resolvedQrMeta?.nom || `Site #${parsed.site_id}`,
+      latitude: resolvedQrMeta?.latitude ?? null,
+      longitude: resolvedQrMeta?.longitude ?? null,
+      rayon_metres: resolvedQrMeta?.rayon_metres ?? 100,
+    };
+  }, [sitesQuery.data, parsed.site_id, parsed.entreprise_id, user?.entreprise_id, resolvedQrMeta]);
+
+  const canAttemptClock = Boolean(authed || (parsed.kind === 'clock' && parsed.signed && !parsed.expired));
+  const scanLink =
+    parsed.signed && !parsed.expired
+      ? buildUniversalQrUrl(parsed.raw, getPublicQrBaseUrl(), matchedSite)
+      : '';
   const copyBrowserLink = async () => {
     try {
       await navigator.clipboard.writeText(scanLink);
-      setActionResult({ type:'success', title:'Lien copié', message:'Collez-le dans votre navigateur habituel.' });
-    }catch{
-      setActionResult({ type:'error', title:'Copie indisponible', message:'Utilisez « Ouvrir dans le navigateur » dans votre lecteur de QR.' });
+      setActionResult({ type: 'success', title: 'Lien copié', message: 'Collez-le dans votre navigateur habituel.' });
+    } catch {
+      setActionResult({ type: 'error', title: 'Copie indisponible', message: 'Utilisez « Ouvrir dans le navigateur » dans votre lecteur de QR.' });
     }
   };
 
@@ -127,29 +185,6 @@ function ExistingQrExternalActionScreen({ rawQr, onDone }) {
       cancelled = true;
     };
   }, [authed, deviceId, enrolledInfo?.employe_id, parsed.entreprise_id]);
-
-  const sitesQuery = useQuery({
-    queryKey: ['qr-external-sites', parsed.entreprise_id],
-    queryFn: () =>
-      pointeusesApi
-        .sitesForEntreprise(parsed.entreprise_id || user?.entreprise_id || undefined)
-        .catch(() => []),
-    enabled: Boolean(authed && parsed.kind === 'clock'),
-  });
-
-  const matchedSite = useMemo(() => {
-    const list = sitesQuery.data || [];
-    return (
-      list.find((s) => String(s.id) === String(parsed.site_id)) ||
-      (parsed.site_id
-        ? {
-            id: parsed.site_id,
-            entreprise_id: parsed.entreprise_id || user?.entreprise_id || undefined,
-            nom: `Site #${parsed.site_id}`,
-          }
-        : null)
-    );
-  }, [sitesQuery.data, parsed.site_id, parsed.entreprise_id, user?.entreprise_id]);
 
   const recentClocksQuery = useQuery({
     queryKey: ['qr-external-clocks', parsed.entreprise_id || user?.entreprise_id, resolvedEmployeId || 'self'],
@@ -184,9 +219,33 @@ function ExistingQrExternalActionScreen({ rawQr, onDone }) {
   }, [recentClocksQuery.data]);
 
   const enrollMutation = useMutation({
-    mutationFn: ({ employeId, payload }) =>
-      employesApi.enrollMobile(employeId, payload, { skipAuthLogout: !authed }),
+    mutationFn: async ({ employeId, payload }) => {
+      try {
+        return await employesApi.enrollMobile(employeId, payload, { skipAuthLogout: !authed });
+      } catch (err) {
+        if (authed && err?.status === 403 && parsed.signed) {
+          const { data } = await client.post(
+            '/api/qr-enrolements/request',
+            { token: payload.qr_token, device_id: payload.device_id },
+            { skipAuthLogout: true }
+          );
+          return { ...data, rhApprovalPending: true };
+        }
+        throw err;
+      }
+    },
     onSuccess: async (res, vars) => {
+      if (res?.rhApprovalPending) {
+        setServerAuthBlocked(false);
+        setActionResult({
+          type: 'success',
+          title: "Demande d'enrôlement envoyée aux RH",
+          message: res?.match_code
+            ? `Code de vérification à montrer aux RH : ${res.match_code}. Dès validation, votre téléphone sera lié.`
+            : "Demande envoyée aux RH pour validation de votre téléphone.",
+        });
+        return;
+      }
       setServerAuthBlocked(false);
       if (res?.token && !isWebCookieAuthMode()) {
         setAuthToken(res.token);
@@ -225,6 +284,16 @@ function ExistingQrExternalActionScreen({ rawQr, onDone }) {
           title: 'Autorisation serveur requise (401)',
           message:
             "Les RH doivent ouvrir une session autorisée pour enrôler ce téléphone. Ensuite, vous pourrez pointer sans vous connecter.",
+        });
+        return;
+      }
+      if (err?.status === 403) {
+        setActionResult({
+          type: 'error',
+          title: 'Accès refusé (403)',
+          message:
+            err?.message ||
+            "Le serveur refuse l'enrôlement avec ce compte ou ce QR. Demandez aux RH un QR signé ou connectez-vous avec un compte autorisé.",
         });
         return;
       }
@@ -336,29 +405,14 @@ function ExistingQrExternalActionScreen({ rawQr, onDone }) {
     try {
       const pos = await getBrowserPosition();
       setGpsStatus(pos);
-      if (
-        matchedSite.latitude != null &&
-        matchedSite.longitude != null &&
-        matchedSite.latitude !== '' &&
-        matchedSite.longitude !== '' &&
-        Number.isFinite(Number(matchedSite.latitude)) &&
-        Number.isFinite(Number(matchedSite.longitude))
-      ) {
-        const dist = haversineDistanceMeters(
-          pos.latitude,
-          pos.longitude,
-          matchedSite.latitude,
-          matchedSite.longitude
-        );
-        const rayon = Number(matchedSite.rayon_metres) > 0 ? Number(matchedSite.rayon_metres) : 100;
-        if (Number.isFinite(dist) && dist > rayon) {
-          setActionResult({
-            type: 'error',
-            title: 'Hors zone autorisée',
-            message: `Vous êtes à ${dist} m de ${matchedSite.nom} (rayon autorisé : ${rayon} m).`,
-          });
-          return;
-        }
+      const geoCheck = evaluateSiteGeofence(matchedSite, pos);
+      if (!geoCheck.ok) {
+        setActionResult({
+          type: 'error',
+          title: geoCheck.reason === 'out_of_range' ? 'Pointage bloqué — Hors site' : 'Pointage impossible',
+          message: geoCheck.message,
+        });
+        return;
       }
       clockMutation.mutate({
         methode: 'qrcode',
@@ -376,14 +430,23 @@ function ExistingQrExternalActionScreen({ rawQr, onDone }) {
     } catch (geoErr) {
       setActionResult({
         type: 'error',
-        title: 'Position GPS requise',
-        message:
-          geoErr?.message || 'Activez la géolocalisation pour valider votre présence sur site.',
+        title: 'Pointage bloqué — Position GPS requise',
+        message: `Vous ne pouvez pas pointer : ${
+          geoErr?.message || 'activez la géolocalisation haute précision sur votre téléphone pour prouver que vous êtes sur site.'
+        }`,
       });
     } finally {
       setCheckingGps(false);
     }
   };
+
+  useEffect(() => {
+    if (authed && pendingAutoClockRef.current && parsed.kind === 'clock' && matchedSite?.id) {
+      pendingAutoClockRef.current = false;
+      handleClockSubmit();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authed, parsed.kind, matchedSite?.id]);
 
   const handleQuickLogin = async (e) => {
     e.preventDefault();
@@ -395,13 +458,33 @@ function ExistingQrExternalActionScreen({ rawQr, onDone }) {
     setLoginBusy(true);
     setLoginError('');
     try {
-      await login(candidates[0], password);
+      let lastErr = null;
+      let loggedIn = false;
+      for (let i = 0; i < candidates.length; i += 1) {
+        try {
+          await login(candidates[i], password);
+          loggedIn = true;
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (err?.status && err.status !== 400 && err.status !== 401) {
+            break;
+          }
+        }
+      }
+      if (!loggedIn) {
+        throw lastErr || new Error('Identifiants invalides.');
+      }
       saveLastLoginIdentifier(identifier);
+      const wasClockScreen = parsed.kind === 'clock';
       setServerAuthBlocked(false);
       setShowFallbackLogin(false);
       if (parsed.kind === 'enroll') {
         autoEnrolledRef.current = false;
         setActionResult(null);
+      } else if (wasClockScreen) {
+        setActionResult(null);
+        pendingAutoClockRef.current = true;
       }
     } catch (err) {
       setLoginError(err?.message || 'Identifiants invalides.');
@@ -641,6 +724,46 @@ function ExistingQrExternalActionScreen({ rawQr, onDone }) {
                 </div>
               ) : null}
 
+              {!authed && !actionResult && !enrollMutation.isPending && (
+                <div>
+                  <div
+                    style={{
+                      padding: 12,
+                      borderRadius: 10,
+                      backgroundColor: colors.tealSoft,
+                      border: `1px solid ${colors.tealBorder}`,
+                      color: colors.tealText,
+                      fontSize: 13,
+                      lineHeight: '19px',
+                      marginBottom: 12,
+                    }}
+                  >
+                    Connectez-vous ci-dessous avec vos identifiants employé (ou un compte RH) pour lier cet appareil, ou tentez l&apos;enrôlement direct.
+                  </div>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ backgroundColor: colors.teal, marginBottom: 4 }}
+                    onClick={() => {
+                      const plat = getMobilePlatformName();
+                      enrollMutation.mutate({
+                        employeId: parsed.employe_id,
+                        payload: {
+                          device_id: deviceId,
+                          qr_token: parsed.raw,
+                          platform: plat === 'web' ? 'android' : plat,
+                          entreprise_id: parsed.entreprise_id || undefined,
+                        },
+                      });
+                    }}
+                  >
+                    <Smartphone size={17} />
+                    <span>Enrôler cet appareil</span>
+                  </button>
+                  {renderFallbackLoginForm()}
+                </div>
+              )}
+
               {actionResult?.type === 'error' && (
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
                   <button
@@ -655,7 +778,7 @@ function ExistingQrExternalActionScreen({ rawQr, onDone }) {
                     <RefreshCw size={15} />
                     <span>Réessayer avec l&apos;ID appareil</span>
                   </button>
-                  {!authed && !showFallbackLogin && (
+                  {!authed && !showFallbackLogin && !serverAuthBlocked && (
                     <button
                       type="button"
                       onClick={() => setShowFallbackLogin(true)}
@@ -678,7 +801,7 @@ function ExistingQrExternalActionScreen({ rawQr, onDone }) {
                 </div>
               )}
 
-              {!authed && showFallbackLogin && renderFallbackLoginForm()}
+              {!authed && actionResult && (showFallbackLogin || serverAuthBlocked) && renderFallbackLoginForm()}
             </div>
           ) : !canAttemptClock ? (
             <div>

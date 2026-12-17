@@ -76,11 +76,27 @@ export const employesApi = {
     const { data } = await client.post(`/api/employes/${id}/enroll-mobile`, payload, config);
     return data;
   },
-  getQrToken: async (id, ttl = 86400) => {
-    const { data } = await client.get(`/api/employes/${id}/qr-token`, { params: { ttl } });
-    return data;
+  getQrToken: async (id) => {
+    // QR d'enrôlement permanent (statique) : plus de TTL ni de boucle de fallback.
+    try {
+      const { data } = await client.get(`/api/employes/${id}/qr-token`);
+      const qrToken =
+        data?.qr_token ||
+        data?.token ||
+        data?.data?.qr_token ||
+        (typeof data === 'string' ? data : '');
+      return {
+        ...(data && typeof data === 'object' ? data : {}),
+        qr_token: qrToken,
+        expires_at: data?.expires_at || data?.exp || null,
+      };
+    } catch (err) {
+      if (err?.status === 404 || err?.status === 405 || err?.status === 501) {
+        return { qr_token: '', unavailable: true };
+      }
+      throw err;
+    }
   },
-<<<<<<< HEAD
   findByDevice: async (deviceId, config = {}) => {
     if (!deviceId) return null;
     try {
@@ -88,12 +104,6 @@ export const employesApi = {
         `/api/employes/device/${encodeURIComponent(deviceId)}`,
         config
       );
-=======
-  findByDevice: async (deviceId) => {
-    if (!deviceId) return null;
-    try {
-      const { data } = await client.get(`/api/employes/device/${encodeURIComponent(deviceId)}`);
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
       return data?.employe || data || null;
     } catch (e) {
       if (e?.status === 404 || e?.status === 405 || e?.status === 501) {

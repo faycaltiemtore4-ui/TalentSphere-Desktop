@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ClipboardCheck } from 'lucide-react';
-import client from '../services/http/client';
-import { getEntreprises, getSites, createSite } from '../services/entreprises';
+import { entreprisesApi } from '../features/entreprises/api';
+import { pointeusesApi } from '../features/pointeuses/api';
 import { useAuth } from '../hooks/useAuth';
 import { ROLES } from '../config/roles';
 import { useScope } from '../context/ScopeContext';
@@ -15,7 +15,7 @@ import { colors } from '../theme/colors';
 export default function InstallationAssistantScreen({ route, navigation }) {
   const qc = useQueryClient();
   const { entrepriseId: initialEntrepriseId } = route.params || {};
-  const { token, user } = useAuth();
+  const { user } = useAuth();
   const canSignPv = user?.role === ROLES.SUPERADMIN || user?.role === ROLES.TECHNICIEN;
   const { selectedEntId, selectEntreprise } = useScope();
 
@@ -42,10 +42,10 @@ export default function InstallationAssistantScreen({ route, navigation }) {
   useEffect(() => {
     const init = async () => {
       try {
-        const data = await getEntreprises(token);
+        const data = await entreprisesApi.list();
         setEntreprises(Array.isArray(data) ? data : []);
         if (initialEntrepriseId) {
-          const sitesData = await getSites(initialEntrepriseId, token);
+          const sitesData = await pointeusesApi.sitesForEntreprise(initialEntrepriseId);
           setSites(Array.isArray(sitesData) ? sitesData : []);
           setStep(2);
         }
@@ -56,7 +56,7 @@ export default function InstallationAssistantScreen({ route, navigation }) {
       }
     };
     init();
-  }, [initialEntrepriseId, token]);
+  }, [initialEntrepriseId]);
 
   const handleSelectEntreprise = async (id) => {
     if (!id) return;
@@ -66,7 +66,7 @@ export default function InstallationAssistantScreen({ route, navigation }) {
     setSelectedDepartement(null);
     setLoading(true);
     try {
-      const sitesData = await getSites(id, token);
+      const sitesData = await pointeusesApi.sitesForEntreprise(id);
       setSites(Array.isArray(sitesData) ? sitesData : []);
       setStep(2);
     } catch {
@@ -90,14 +90,11 @@ export default function InstallationAssistantScreen({ route, navigation }) {
     }
     setSaving(true);
     try {
-      const created = await createSite(
-        {
-          entreprise_id: selectedEntreprise,
-          nom: nomSite,
-          adresse: adresseSite,
-        },
-        token
-      );
+      const created = await pointeusesApi.createSite({
+        entreprise_id: selectedEntreprise,
+        nom: nomSite,
+        adresse: adresseSite,
+      });
       const createdName = nomSite.trim();
       markLocalEntityMutation('site', created?.id);
       notify({
@@ -106,7 +103,7 @@ export default function InstallationAssistantScreen({ route, navigation }) {
         title: 'Site créé avec succès',
         message: createdName,
       });
-      const sitesData = await getSites(selectedEntreprise, token);
+      const sitesData = await pointeusesApi.sitesForEntreprise(selectedEntreprise);
       setSites(Array.isArray(sitesData) ? sitesData : []);
       qc.invalidateQueries({ queryKey: ['sites-org'] });
       qc.invalidateQueries({ queryKey: ['scope-sites'] });
@@ -134,10 +131,8 @@ export default function InstallationAssistantScreen({ route, navigation }) {
     setSelectedDepartement(null);
     setLoading(true);
     try {
-      const response = await client.get('/api/departements', {
-        params: { site_id: siteId },
-      });
-      setDepartements(Array.isArray(response.data) ? response.data : []);
+      const deptsData = await pointeusesApi.departementsForSite(siteId);
+      setDepartements(Array.isArray(deptsData) ? deptsData : []);
       setStep(3);
     } catch {
       setFeedback({ type: 'error', message: 'Impossible de charger les départements' });
@@ -160,22 +155,20 @@ export default function InstallationAssistantScreen({ route, navigation }) {
     }
     setSaving(true);
     try {
-      const createdRes = await client.post('/api/departements', {
+      const createdDept = await pointeusesApi.createDepartement({
         site_id: selectedSite,
         nom: nomDept,
       });
       const createdName = nomDept.trim();
-      markLocalEntityMutation('departement', createdRes?.data?.id);
+      markLocalEntityMutation('departement', createdDept?.id);
       notify({
         nature: 'departement',
         tone: 'success',
         title: 'Département créé avec succès',
         message: createdName,
       });
-      const response = await client.get('/api/departements', {
-        params: { site_id: selectedSite },
-      });
-      setDepartements(Array.isArray(response.data) ? response.data : []);
+      const deptsData = await pointeusesApi.departementsForSite(selectedSite);
+      setDepartements(Array.isArray(deptsData) ? deptsData : []);
       qc.invalidateQueries({ queryKey: ['depts-org'] });
       qc.invalidateQueries({ queryKey: ['scope-depts'] });
       qc.invalidateQueries({ queryKey: ['eq-depts'] });
@@ -204,19 +197,19 @@ export default function InstallationAssistantScreen({ route, navigation }) {
         ...(deptId ? { departement_id: deptId } : {}),
         nom: 'Pointeuse',
       };
-      const response = await client.post('/api/pointeuses', payload);
-      setGeneratedCode(response.data);
+      const createdPointeuse = await pointeusesApi.create(payload);
+      setGeneratedCode(createdPointeuse);
       qc.invalidateQueries({ queryKey: ['pointeuses'] });
       qc.invalidateQueries({ queryKey: ['org-pointeuses'] });
       qc.invalidateQueries({ queryKey: ['pointeuses-for-enrol'] });
       qc.invalidateQueries({ queryKey: ['modules-all-pointeuses'] });
       qc.invalidateQueries({ queryKey: ['entreprises'] });
-      markLocalEntityMutation('equipement', response.data?.id);
+      markLocalEntityMutation('equipement', createdPointeuse?.id);
       notify({
         nature: 'equipement',
         tone: 'success',
         title: 'Pointeuse générée',
-        message: response.data?.serial ? `BIOS ${response.data.serial}` : 'Code généré',
+        message: createdPointeuse?.serial ? `BIOS ${createdPointeuse.serial}` : 'Code généré',
       });
       setStep(4);
     } catch (error) {

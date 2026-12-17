@@ -1,19 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  getEntreprise,
-  getSites,
-  createSite,
-  getModulesEntreprise,
-  activerModule,
-  desactiverModule,
-  updateEntreprise,
-  archiveEntreprise,
-} from '../services/entreprises';
 import { pointagesApi } from '../features/pointages/api';
 import { pointeusesApi } from '../features/pointeuses/api';
 import { employesApi } from '../features/employes/api';
 import { entreprisesApi } from '../features/entreprises/api';
+import { modulesApi } from '../features/modules/api';
 import {
   clearLocalTasksForEmployees,
   getEnterpriseRhSettings,
@@ -37,7 +28,7 @@ function getPointeuseKey(p) {
 export default function EntrepriseDetailScreen({ route, navigation }) {
   const { entrepriseId } = route.params;
   const qc = useQueryClient();
-  const { token, user, refreshProfile } = useAuth();
+  const { user, refreshProfile } = useAuth();
   const isSuperAdmin = user?.role === ROLES.SUPERADMIN;
   const [entreprise, setEntreprise] = useState(null);
   const [sites, setSites] = useState([]);
@@ -75,10 +66,10 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
     setLoading(true);
     setLoadError('');
     try {
-      const [ent, sitesData, modulesData, pointeusesData, paieCfg] = await Promise.all([
-        getEntreprise(entrepriseId, token),
-        getSites(entrepriseId, token),
-        getModulesEntreprise(entrepriseId, token),
+      const [ent, sitesData, modulesList, pointeusesData, paieCfg] = await Promise.all([
+        entreprisesApi.get(entrepriseId),
+        pointeusesApi.sitesForEntreprise(entrepriseId),
+        modulesApi.forEntreprise(entrepriseId),
         pointeusesApi.list({ entreprise_id: entrepriseId }).catch(() => []),
         entreprisesApi.getPaieSettings(entrepriseId).catch(() => null),
       ]);
@@ -88,7 +79,7 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
       );
       setEntreprise(ent);
       setSites(Array.isArray(sitesData) ? sitesData : []);
-      setModules(modulesData?.catalogue || []);
+      setModules(Array.isArray(modulesList) ? modulesList : []);
       setEntPointeuses(filteredPts);
       setResetTarget((prev) => {
         if (prev === '__ALL__') return prev;
@@ -117,7 +108,7 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
     } finally {
       setLoading(false);
     }
-  }, [entrepriseId, token]);
+  }, [entrepriseId]);
 
   useEffect(() => {
     chargerDonnees();
@@ -126,9 +117,9 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
   const toggleModule = async (moduleCode, isActive) => {
     try {
       if (isActive) {
-        await desactiverModule(entrepriseId, moduleCode, token);
+        await modulesApi.deactivate(entrepriseId, moduleCode);
       } else {
-        await activerModule(entrepriseId, moduleCode, token);
+        await modulesApi.activate(entrepriseId, moduleCode);
       }
       const nextActive = !isActive;
       const normCode = normalizeModuleCode(moduleCode) || moduleCode;
@@ -197,14 +188,11 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
     }
     setSaving(true);
     try {
-      const created = await createSite(
-        {
-          entreprise_id: entrepriseId,
-          nom: nomSite,
-          adresse: adresseSite,
-        },
-        token
-      );
+      const created = await pointeusesApi.createSite({
+        entreprise_id: entrepriseId,
+        nom: nomSite,
+        adresse: adresseSite,
+      });
       const createdName = nomSite.trim();
       setFeedback({ type: 'success', message: 'Site créé !' });
       markLocalEntityMutation('site', created?.id);
@@ -250,16 +238,12 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
     e.preventDefault();
     setSaving(true);
     try {
-      await updateEntreprise(
-        entrepriseId,
-        {
-          nom: nomEntreprise,
-          adresse: adresseEntreprise,
-          telephone: telephoneEntreprise,
-          contact: contactEntreprise,
-        },
-        token
-      );
+      await entreprisesApi.update(entrepriseId, {
+        nom: nomEntreprise,
+        adresse: adresseEntreprise,
+        telephone: telephoneEntreprise,
+        contact: contactEntreprise,
+      });
       setFeedback({ type: 'success', message: 'Entreprise mise à jour !' });
       markLocalEntityMutation('entreprise', entrepriseId);
       notify({
@@ -291,7 +275,7 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
   const handleConfirmArchive = async () => {
     setSaving(true);
     try {
-      await archiveEntreprise(entrepriseId, token);
+      await entreprisesApi.archive(entrepriseId);
       qc.invalidateQueries({ queryKey: ['entreprises'] });
       markLocalEntityMutation('entreprise', entrepriseId);
       notify({
@@ -322,15 +306,11 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
     const parsedCooldown = Math.max(0, Number(antiPassbackSec || 0));
     setSaving(true);
     try {
-      await updateEntreprise(
-        entrepriseId,
-        {
-          max_fingers_per_employe: parsedMax,
-          anti_passback_sec: parsedCooldown,
-          cooldown_pointage_sec: parsedCooldown,
-        },
-        token
-      );
+      await entreprisesApi.update(entrepriseId, {
+        max_fingers_per_employe: parsedMax,
+        anti_passback_sec: parsedCooldown,
+        cooldown_pointage_sec: parsedCooldown,
+      });
       qc.invalidateQueries({ queryKey: ['entreprises'] });
       setFeedback({ type: 'success', message: 'Règles biométriques enregistrées' });
       notify({
@@ -374,23 +354,33 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
             taux_heures_sup: payload.taux_heures_sup,
           },
         }),
-        updateEntreprise(entrepriseId, payload, token).catch(() => null),
+        entreprisesApi.update(entrepriseId, payload).catch(() => null),
       ]);
       qc.invalidateQueries({ queryKey: ['entreprises'] });
       qc.invalidateQueries({ queryKey: ['ent-paie-settings', entrepriseId] });
       await chargerDonnees();
-    } catch {
-      // Conservation locale en cache
+      setFeedback({ type: 'success', message: 'Paramètres RH & Paie enregistrés sur le serveur.' });
+      notify({
+        nature: 'entreprise',
+        tone: 'success',
+        title: 'Paramètres RH & Paie enregistrés',
+        message: `${entreprise?.nom || ''} • ${payload.devise} • Cycle le ${payload.jour_debut_paie}`,
+      });
+    } catch (err) {
+      const reason = err?.response?.data?.error || err?.message || 'Erreur réseau';
+      setFeedback({
+        type: 'warning',
+        message: `Enregistré en cache local uniquement — synchronisation serveur impossible (${reason}).`,
+      });
+      notify({
+        nature: 'entreprise',
+        tone: 'warning',
+        title: 'Synchro serveur RH échouée',
+        message: `Sauvegardé localement (${reason})`,
+      });
     } finally {
       setSaving(false);
     }
-    setFeedback({ type: 'success', message: 'Paramètres RH & Paie enregistrés' });
-    notify({
-      nature: 'entreprise',
-      tone: 'success',
-      title: 'Paramètres RH & Paie enregistrés',
-      message: `${entreprise?.nom || ''} • ${payload.devise} • Cycle le ${payload.jour_debut_paie}`,
-    });
   };
 
   const selectedResetPointeuse =
@@ -497,7 +487,15 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
   return (
     <div>
       {feedback && (
-        <div className={`toast-banner ${feedback.type === 'error' ? 'toast-error' : 'toast-success'}`}>
+        <div
+          className={`toast-banner ${
+            feedback.type === 'error'
+              ? 'toast-error'
+              : feedback.type === 'warning'
+                ? 'toast-warning'
+                : 'toast-success'
+          }`}
+        >
           <span>{feedback.message}</span>
           <button
             type="button"

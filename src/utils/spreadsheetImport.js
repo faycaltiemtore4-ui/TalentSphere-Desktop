@@ -1,9 +1,5 @@
-<<<<<<< HEAD
 import { makeXlsx } from './xlsxWriter';
 import { readFirstWorksheet } from './xlsxReader';
-=======
-import ExcelJS from 'exceljs';
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
 
 function normalizeHeader(raw) {
   return String(raw || '')
@@ -27,11 +23,7 @@ const HEADER_ALIASES = {
   departement: ['departement', 'departement_nom', 'dept', 'service', 'direction'],
   horaire: ['horaire', 'horaire_nom', 'planning', 'shift', 'equipe'],
   mode_remuneration: ['mode_remuneration', 'type_remuneration', 'remuneration', 'mode_paie', 'mode'],
-<<<<<<< HEAD
   salaire_base: ['salaire_base', 'salaire_de_base', 'salaire', 'montant', 'taux', 'tarif'],
-=======
-  salaire_base: ['salaire_base', 'salaire', 'montant', 'taux', 'tarif'],
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
 };
 
 function mapColumnKey(headerStr) {
@@ -192,11 +184,7 @@ function extractCellValue(raw) {
   return raw;
 }
 
-<<<<<<< HEAD
 export function rowsFromMatrix(matrix, excelEpochOffset = 0) {
-=======
-export function rowsFromMatrix(matrix) {
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
   if (!Array.isArray(matrix) || matrix.length === 0) return [];
 
   let headerIdx = 0;
@@ -257,36 +245,15 @@ export async function parseSpreadsheetFile(file) {
   const buf = await file.arrayBuffer();
   const bytes = new Uint8Array(buf);
   const isZip = bytes.length >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b;
-<<<<<<< HEAD
   if (!isZip && nameLower.endsWith('.xls')) throw new Error('Enregistrez ce classeur au format .xlsx ou CSV avant de l’importer.');
-=======
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
   if (!isZip) {
     const text = new TextDecoder('utf-8').decode(bytes);
     const matrix = parseDelimitedMatrix(text);
     return { sheetName: 'Texte', rows: rowsFromMatrix(matrix) };
   }
 
-<<<<<<< HEAD
   const sheet = readFirstWorksheet(bytes);
   return { sheetName: sheet.name, rows: rowsFromMatrix(sheet.matrix, sheet.epochOffset) };
-=======
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(buf);
-  const ws = wb.worksheets?.[0];
-  if (!ws) throw new Error('Le fichier ne contient aucune feuille exploitable');
-
-  const matrix = [];
-  ws.eachRow({ includeEmpty: false }, (row) => {
-    const vals = [];
-    for (let c = 1; c <= row.cellCount; c += 1) {
-      vals.push(extractCellValue(row.getCell(c).value));
-    }
-    matrix.push(vals);
-  });
-
-  return { sheetName: ws.name || 'Feuille1', rows: rowsFromMatrix(matrix) };
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
 }
 
 export function parseSpreadsheetText(rawText) {
@@ -319,17 +286,8 @@ export async function downloadEmployeeTemplateXlsx(companyName = 'Entreprise', d
   const sampleDept = defaults.deptNom || '';
   const sampleHoraire = defaults.horaireNom || '';
 
-<<<<<<< HEAD
   const employeeRows = [
     [
-=======
-  const wb = new ExcelJS.Workbook();
-  wb.creator = 'TalentSphere';
-  const ws = wb.addWorksheet('Employes');
-  const hRow = ws.addRow(headers);
-  hRow.font = { bold: true };
-  ws.addRow([
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
     'Aminata',
     'Ouédraogo',
     'Assistante RH',
@@ -343,13 +301,8 @@ export async function downloadEmployeeTemplateXlsx(companyName = 'Entreprise', d
     'CDI',
     'mensuel',
     180000,
-<<<<<<< HEAD
 ],
     [
-=======
-  ]);
-  ws.addRow([
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
     'Moussa',
     'Kaboré',
     'Technicien',
@@ -363,18 +316,9 @@ export async function downloadEmployeeTemplateXlsx(companyName = 'Entreprise', d
     'CDD',
     'horaire',
     1500,
-<<<<<<< HEAD
 ],
   ];
   const helpHeaders = ['Colonne', 'Obligatoire ?', 'Précisions'];
-=======
-  ]);
-  ws.columns = headers.map((h) => ({ width: Math.max(16, h.length + 4) }));
-
-  const wsHelp = wb.addWorksheet('Aide_Import');
-  const helpHeader = wsHelp.addRow(['Colonne', 'Obligatoire ?', 'Précisions']);
-  helpHeader.font = { bold: true };
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
   const helpRows = [
     ['Nom', 'Oui', 'Nom de famille de l’employé'],
     ['Prénom', 'Recommandé', 'Prénom(s)'],
@@ -387,16 +331,10 @@ export async function downloadEmployeeTemplateXlsx(companyName = 'Entreprise', d
     ['Type contrat', 'Facultatif', 'CDI, CDD, Stage, Intérim, Prestataire'],
     ['Mode rémunération', 'Facultatif', 'mensuel, hebdomadaire, horaire ou tache'],
     ['Salaire de base', 'Facultatif', 'Montant numérique (sans texte)'],
-<<<<<<< HEAD
 ];
   const makeSheet = (name, head, rows) => ({ name, headers: head, rows: [
     { values: head, bold: true }, ...rows.map((values) => ({ values, bold: false })),
   ] });
-=======
-  ];
-  helpRows.forEach((r) => wsHelp.addRow(r));
-  wsHelp.columns = [{ width: 22 }, { width: 16 }, { width: 62 }];
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
 
   const safeName = String(companyName || 'employes')
     .normalize('NFD')
@@ -404,11 +342,7 @@ export async function downloadEmployeeTemplateXlsx(companyName = 'Entreprise', d
     .replace(/[^a-zA-Z0-9_-]+/g, '_')
     .toLowerCase();
 
-<<<<<<< HEAD
   const buf = makeXlsx([makeSheet("Employes",headers,employeeRows),makeSheet("Aide_Import",helpHeaders,helpRows)]);
-=======
-  const buf = await wb.xlsx.writeBuffer();
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
   const blob = new Blob([buf], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });

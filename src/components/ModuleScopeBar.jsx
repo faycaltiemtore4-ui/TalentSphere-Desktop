@@ -8,13 +8,17 @@ import SearchableEnterpriseSelect from './ui/SearchableEnterpriseSelect';
 export default function ModuleScopeBar({
   entreprises = [],
   allowAllEnts = false,
+  defaultAllEnts = false,
   showSite = true,
   showDept = true,
   style = {},
 }) {
   const { selectedSiteId, selectedDeptId, selectEntreprise, selectSite, selectDept } = useScope();
   const { siteIds, isRestrictedToSites } = useAuthScope();
-  const effectiveEntId = useResolvedEntId(entreprises, { allowAll: allowAllEnts });
+  const effectiveEntId = useResolvedEntId(entreprises, {
+    allowAll: allowAllEnts,
+    defaultAll: defaultAllEnts,
+  });
 
   const sitesQuery = useQuery({
     queryKey: ['scope-sites', effectiveEntId],

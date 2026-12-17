@@ -51,14 +51,31 @@ export const pointeusesApi = {
     });
     return data;
   },
-  sitesForEntreprise: async (entrepriseId) => {
+  sitesForEntreprise: async (entrepriseId, config = {}) => {
     const params = entrepriseId ? { entreprise_id: entrepriseId } : {};
-    const { data } = await client.get('/api/sites', { params });
+    const { data } = await client.get('/api/sites', { ...config, params });
     return Array.isArray(data) ? data : [];
   },
-  getSiteQrToken: async (siteId, ttl = 86400) => {
-    const { data } = await client.get(`/api/sites/${siteId}/qr-token`, { params: { ttl } });
-    return data;
+  getSiteQrToken: async (siteId) => {
+    // QR de site permanent (statique, imprimable) : plus de TTL ni de boucle de fallback.
+    try {
+      const { data } = await client.get(`/api/sites/${siteId}/qr-token`);
+      const qrToken =
+        data?.qr_token ||
+        data?.token ||
+        data?.data?.qr_token ||
+        (typeof data === 'string' ? data : '');
+      return {
+        ...(data && typeof data === 'object' ? data : {}),
+        qr_token: qrToken,
+        expires_at: data?.expires_at || data?.exp || null,
+      };
+    } catch (err) {
+      if (err?.status === 404 || err?.status === 405 || err?.status === 501) {
+        return { qr_token: '', unavailable: true };
+      }
+      throw err;
+    }
   },
   createSite: async (payload) => {
     const { data } = await client.post('/api/sites', payload);

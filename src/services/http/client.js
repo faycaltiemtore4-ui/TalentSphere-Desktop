@@ -3,21 +3,14 @@ import { API_URL } from '../../config/env';
 import { normalizeError } from './errors';
 
 export function isWebCookieAuthMode() {
-  return (
-    typeof window !== 'undefined' &&
-    !window.talentsphereDesktop &&
-    window.location?.protocol !== 'file:'
-  );
+  // Le backend requiert un en-tête Authorization: Bearer <JWT> (et les cookies tiers sont bloqués en iframe).
+  return false;
 }
 
 const client = axios.create({
   baseURL: API_URL,
   timeout: 30000,
-  withCredentials: isWebCookieAuthMode(),
-<<<<<<< HEAD
-  ...(isWebCookieAuthMode() ? { headers: { "X-Auth-Cookie-Only": "1" } } : {}),
-=======
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
+  withCredentials: false,
 });
 
 let logoutHandler = null;

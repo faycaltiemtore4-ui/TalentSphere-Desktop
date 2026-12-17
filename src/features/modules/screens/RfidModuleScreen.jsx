@@ -29,6 +29,7 @@ import { useScope as useAuthScope } from '../../../hooks/useScope';
 import { usePermission } from '../../../hooks/usePermission';
 import { PERMISSIONS, NIVEAU } from '../../../config/permissions';
 import { ROLES } from '../../../config/roles';
+import { resolveDeviceModule } from '../../../modules/registry';
 import { useScope, useResolvedEntId } from '../../../context/ScopeContext';
 import ModuleScopeBar from '../../../components/ModuleScopeBar';
 import { exportToCSV, exportToPDF, printTableDocument } from '../../../utils/exportReports';
@@ -113,23 +114,43 @@ export default function RfidModuleScreen({
   const [rfidEnrolError, setRfidEnrolError] = useState('');
   const lastRfidEnrolKeyRef = useRef('');
 
+  const pointeusesQuery = useQuery({
+    queryKey: ['pointeuses', 'all'],
+    queryFn: () => pointeusesApi.list({ tous: 1 }),
+    enabled: activeTab !== 'pointages',
+  });
+
   const entreprises = useEntreprisesWithModules();
   const allEnts = useMemo(() => entreprises.data || [], [entreprises.data]);
+
+  const rfidEntIdsFromDevices = useMemo(() => {
+    const ids = new Set();
+    for (const p of pointeusesQuery.data || []) {
+      if (p.statut === 'archive') continue;
+      if (resolveDeviceModule(p) === 'rfid' && p.entreprise_id) {
+        ids.add(String(p.entreprise_id));
+      }
+    }
+    return ids;
+  }, [pointeusesQuery.data]);
+
   const subscribedEnts = useMemo(
-    () => allEnts.filter((e) => (e.modules_actifs || []).includes('rfid')),
-    [allEnts]
+    () =>
+      allEnts.filter(
+        (e) =>
+          (e.modules_actifs || []).includes('rfid') ||
+          rfidEntIdsFromDevices.has(String(e.id))
+      ),
+    [allEnts, rfidEntIdsFromDevices]
   );
-  const effectiveEntId = useResolvedEntId(subscribedEnts, { allowAll: isGlobal });
+  const effectiveEntId = useResolvedEntId(subscribedEnts, {
+    allowAll: isGlobal,
+    defaultAll: isGlobal,
+  });
   const subscribedEntIds = useMemo(
     () => new Set(subscribedEnts.map((e) => String(e.id))),
     [subscribedEnts]
   );
-
-  const pointeusesQuery = useQuery({
-    queryKey: ['pointeuses'],
-    queryFn: () => pointeusesApi.list(),
-    enabled: subscribedEnts.length > 0 && activeTab !== 'pointages',
-  });
 
   const employesQuery = useQuery({
     queryKey: ['rfid-badges-employes', effectiveEntId],
@@ -162,16 +183,15 @@ export default function RfidModuleScreen({
   const rfidReaders = useMemo(() => {
     const raw = Array.isArray(pointeusesQuery.data) ? pointeusesQuery.data : [];
     return raw.filter((p) => {
-      const pType = String(p.device_type || p.type_appareil || 'biometrie').toLowerCase();
-      if (pType !== 'rfid') return false;
-      if (p.entreprise_id && !subscribedEntIds.has(String(p.entreprise_id))) return false;
-      if (effectiveEntId && String(p.entreprise_id) !== String(effectiveEntId)) return false;
+      if (p.statut === 'archive') return false;
+      if (resolveDeviceModule(p) !== 'rfid') return false;
+      if (effectiveEntId && String(p.entreprise_id || '') !== String(effectiveEntId)) return false;
       if (allowedSiteSet && (!p.site_id || !allowedSiteSet.has(String(p.site_id)))) return false;
       if (selectedSiteId && String(p.site_id) !== String(selectedSiteId)) return false;
       if (selectedDeptId && String(p.departement_id) !== String(selectedDeptId)) return false;
       return true;
     });
-  }, [pointeusesQuery.data, subscribedEntIds, effectiveEntId, allowedSiteSet, selectedSiteId, selectedDeptId]);
+  }, [pointeusesQuery.data, effectiveEntId, allowedSiteSet, selectedSiteId, selectedDeptId]);
 
   const scopedEmployees = useMemo(() => {
     const raw = Array.isArray(employesQuery.data) ? employesQuery.data : [];
@@ -366,7 +386,7 @@ export default function RfidModuleScreen({
     return <Loading />;
   }
 
-  if (subscribedEnts.length === 0) {
+  if (subscribedEnts.length === 0 && rfidEntIdsFromDevices.size === 0) {
     return (
       <Card>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
@@ -647,6 +667,7 @@ export default function RfidModuleScreen({
         <ModuleScopeBar
           entreprises={subscribedEnts}
           allowAllEnts={isGlobal}
+          defaultAllEnts={isGlobal}
           showSite
           showDept
         />

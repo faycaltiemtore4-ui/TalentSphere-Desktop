@@ -1,4 +1,4 @@
-import { qrFromWebUrl, isQrToken } from '../utils/qrWebLink';
+import { qrFromWebUrl, qrMetaFromWebUrl, isQrToken } from '../utils/qrWebLink';
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import SplashScreen from '../features/auth/screens/SplashScreen';
@@ -15,6 +15,7 @@ import {
 } from '../utils/onboardingStorage';
 
 const PENDING_QR_SESSION_KEY = 'ts_pending_external_qr';
+const PENDING_QR_META_SESSION_KEY = 'ts_pending_external_qr_meta';
 
 function cleanQrLocation() {
   const url=new URL(window.location.href);
@@ -28,44 +29,55 @@ function cleanQrLocation() {
   if(hasHashQr)url.hash='';
   window.history.replaceState({},'',url.pathname+url.search+url.hash);
 }
-function readIncomingQrParam() {
-  if (typeof window === 'undefined') return '';
-  const incoming=qrFromWebUrl(window.location.href);
+function readIncomingQrState() {
+  if (typeof window === 'undefined') return { qr: '', meta: null };
+  const incoming = qrFromWebUrl(window.location.href);
+  const incomingMeta = qrMetaFromWebUrl(window.location.href);
   try {
-    if(incoming){
-      window.sessionStorage?.setItem(PENDING_QR_SESSION_KEY,incoming);
-      if(window.sessionStorage?.getItem(PENDING_QR_SESSION_KEY)===incoming)cleanQrLocation();
-      return incoming;
+    if (incoming) {
+      window.sessionStorage?.setItem(PENDING_QR_SESSION_KEY, incoming);
+      if (incomingMeta) {
+        window.sessionStorage?.setItem(PENDING_QR_META_SESSION_KEY, JSON.stringify(incomingMeta));
+      } else {
+        window.sessionStorage?.removeItem(PENDING_QR_META_SESSION_KEY);
+      }
+      if (window.sessionStorage?.getItem(PENDING_QR_SESSION_KEY) === incoming) cleanQrLocation();
+      return { qr: incoming, meta: incomingMeta };
     }
-    const pending=window.sessionStorage?.getItem(PENDING_QR_SESSION_KEY)||'';
-    return isQrToken(pending)?pending:'';
-  }catch{return incoming;}
+    const pending = window.sessionStorage?.getItem(PENDING_QR_SESSION_KEY) || '';
+    let pendingMeta = null;
+    try {
+      const rawMeta = window.sessionStorage?.getItem(PENDING_QR_META_SESSION_KEY);
+      pendingMeta = rawMeta ? JSON.parse(rawMeta) : null;
+    } catch {
+      pendingMeta = null;
+    }
+    return { qr: isQrToken(pending) ? pending : '', meta: pendingMeta };
+  } catch {
+    return { qr: incoming, meta: incomingMeta };
+  }
 }
 
 export default function RootNavigator() {
   const { isLoading, isAuthenticated, token, user } = useAuth();
   const [onboardingSeen, setOnboardingSeen] = useState(() => hasSeenAppOnboarding());
-<<<<<<< HEAD
-  const [pendingExternalQr, setPendingExternalQr] = useState(() => readIncomingQrParam());
+  const [pendingExternalState, setPendingExternalState] = useState(() => readIncomingQrState());
+  const pendingExternalQr = pendingExternalState.qr;
+  const pendingExternalMeta = pendingExternalState.meta;
   const authed = Boolean(user && (isAuthenticated || token));
 
   useEffect(() => {
-    const onLocationChange = () => setPendingExternalQr(readIncomingQrParam());
-    window.addEventListener('hashchange',onLocationChange);
-    window.addEventListener('popstate',onLocationChange);
+    const onLocationChange = () => setPendingExternalState(readIncomingQrState());
+    window.addEventListener('hashchange', onLocationChange);
+    window.addEventListener('popstate', onLocationChange);
     return () => {
-      window.removeEventListener('hashchange',onLocationChange);
-      window.removeEventListener('popstate',onLocationChange);
+      window.removeEventListener('hashchange', onLocationChange);
+      window.removeEventListener('popstate', onLocationChange);
     };
-  },[]);
+  }, []);
 
 
   useEffect(() => {
-=======
-  const authed = Boolean(user && (isAuthenticated || token));
-
-  useEffect(() => {
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
     if (!authed) return undefined;
     syncPendingComplianceRecords(user).catch(() => {});
     const onOnline = () => {
@@ -74,16 +86,16 @@ export default function RootNavigator() {
     window.addEventListener('online', onOnline);
     return () => window.removeEventListener('online', onOnline);
   }, [authed, user]);
-<<<<<<< HEAD
 
   const clearPendingExternalQr = () => {
     try {
       window.sessionStorage?.removeItem(PENDING_QR_SESSION_KEY);
+      window.sessionStorage?.removeItem(PENDING_QR_META_SESSION_KEY);
       cleanQrLocation();
     } catch {
       // ignore history errors
     }
-    setPendingExternalQr('');
+    setPendingExternalState({ qr: '', meta: null });
   };
 
   if (isLoading) return <SplashScreen />;
@@ -91,17 +103,16 @@ export default function RootNavigator() {
   if (pendingExternalQr) {
     return (
       <>
-        <QrExternalActionScreen rawQr={pendingExternalQr} onDone={clearPendingExternalQr} />
+        <QrExternalActionScreen
+          rawQr={pendingExternalQr}
+          qrMeta={pendingExternalMeta}
+          onDone={clearPendingExternalQr}
+        />
         <NotificationBannerHost showBottomTabs={false} />
       </>
     );
   }
 
-=======
-
-  if (isLoading) return <SplashScreen />;
-
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
   if (!authed) {
     if (!onboardingSeen) {
       return (
@@ -127,12 +138,22 @@ export default function RootNavigator() {
           onQrScanned={(code) => {
             const trimmed = String(code || '').trim();
             if (!trimmed) return;
+            const extractedToken = qrFromWebUrl(trimmed) || trimmed;
+            const extractedMeta = qrMetaFromWebUrl(trimmed);
             try {
-              window.sessionStorage?.setItem(PENDING_QR_SESSION_KEY, trimmed);
+              window.sessionStorage?.setItem(PENDING_QR_SESSION_KEY, extractedToken);
+              if (extractedMeta) {
+                window.sessionStorage?.setItem(
+                  PENDING_QR_META_SESSION_KEY,
+                  JSON.stringify(extractedMeta)
+                );
+              } else {
+                window.sessionStorage?.removeItem(PENDING_QR_META_SESSION_KEY);
+              }
             } catch {
               // ignore storage errors
             }
-            setPendingExternalQr(trimmed);
+            setPendingExternalState({ qr: extractedToken, meta: extractedMeta });
           }}
         />
         <NotificationBannerHost showBottomTabs={false} />

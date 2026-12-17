@@ -72,8 +72,19 @@ export function normalizeModuleCode(item) {
   if (s === 'qr' || s === 'qr_code' || s === 'qr-code' || s === 'qrcode_site' || s.includes('qrcode')) {
     return 'qrcode';
   }
-  if (s === 'bio' || s.includes('biometrie') || s.includes('empreinte')) return 'biometrie';
-  if (s.includes('rfid') || s.includes('badge')) return 'rfid';
+  if (
+    s === 'bio' ||
+    s === 'bios' ||
+    s === 'esp32' ||
+    s === 'pointeuse' ||
+    s === 'terminal' ||
+    s.includes('biometr') ||
+    s.includes('empreint') ||
+    s.includes('finger')
+  ) {
+    return 'biometrie';
+  }
+  if (s.includes('rfid') || s.includes('badge') || s.includes('lecteur')) return 'rfid';
   return s;
 }
 
@@ -93,6 +104,17 @@ export function getModuleMeta(code) {
 }
 
 export function getModuleForDeviceType(typeAppareil) {
-  const t = String(typeAppareil || 'biometrie').toLowerCase();
-  return MODULE_REGISTRY.find((m) => m.deviceTypes.includes(t)) || MODULE_REGISTRY[0];
+  const norm = normalizeModuleCode(typeAppareil || 'biometrie') || 'biometrie';
+  return MODULE_REGISTRY.find((m) => m.code === norm || m.deviceTypes.includes(norm)) || MODULE_REGISTRY[0];
+}
+
+export function resolveDeviceModule(device) {
+  if (!device || typeof device !== 'object') return 'biometrie';
+  const rawType = device.device_type || device.type_appareil || device.module || '';
+  const norm = normalizeModuleCode(rawType);
+  if (norm === 'biometrie' || norm === 'rfid' || norm === 'qrcode') return norm;
+  const serial = String(device.serial || device.code_bios || '').trim().toUpperCase();
+  if (serial.startsWith('RFID')) return 'rfid';
+  if (serial.startsWith('QR')) return 'qrcode';
+  return 'biometrie';
 }

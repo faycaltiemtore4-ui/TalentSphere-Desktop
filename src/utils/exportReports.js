@@ -1,8 +1,4 @@
-<<<<<<< HEAD
 import { makeXlsx } from './xlsxWriter';
-=======
-import ExcelJS from 'exceljs';
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import client from '../services/http/client';
@@ -48,7 +44,6 @@ export async function exportToXLSX({
   footerRow = null,
   sheets = null,
 }) {
-<<<<<<< HEAD
   const targetSheets = Array.isArray(sheets) && sheets.length
     ? sheets
     : [{ name: sheetName, headers, rows, footerRow }];
@@ -66,60 +61,6 @@ export async function exportToXLSX({
   });
   const safeFile = filename.toLowerCase().endsWith('.xlsx') ? filename : filename + '.xlsx';
   const buf = makeXlsx(cleaned);
-=======
-  const wb = new ExcelJS.Workbook();
-  wb.creator = 'TalentSphere';
-  wb.created = new Date();
-
-  const targetSheets =
-    Array.isArray(sheets) && sheets.length > 0
-      ? sheets
-      : [{ name: sheetName, headers, rows, footerRow }];
-
-  targetSheets.forEach((sh, idx) => {
-    const safeName =
-      String(sh?.name || `Feuille_${idx + 1}`)
-        .replace(/[\\/*?:[\]]/g, ' ')
-        .trim()
-        .slice(0, 31) || `Feuille_${idx + 1}`;
-    const ws = wb.addWorksheet(safeName);
-
-    const shHeaders = Array.isArray(sh?.headers) ? sh.headers.map(sanitizeSpreadsheetCell) : [];
-    const shRows = Array.isArray(sh?.rows)
-      ? sh.rows.map((r) => (Array.isArray(r) ? r.map(sanitizeSpreadsheetCell) : []))
-      : [];
-    const shFooter =
-      Array.isArray(sh?.footerRow) && sh.footerRow.length > 0
-        ? sh.footerRow.map(sanitizeSpreadsheetCell)
-        : null;
-
-    if (shHeaders.length > 0) {
-      const headerRow = ws.addRow(shHeaders);
-      headerRow.font = { bold: true };
-    }
-    shRows.forEach((r) => ws.addRow(r));
-    if (shFooter) {
-      const fRow = ws.addRow(shFooter);
-      fRow.font = { bold: true };
-    }
-
-    ws.columns = shHeaders.map((h, colIdx) => {
-      let maxLen = String(h ?? '').length;
-      for (const r of shRows) {
-        const cellLen = String(r?.[colIdx] ?? '').length;
-        if (cellLen > maxLen) maxLen = cellLen;
-      }
-      if (shFooter) {
-        const fLen = String(shFooter[colIdx] ?? '').length;
-        if (fLen > maxLen) maxLen = fLen;
-      }
-      return { width: Math.min(44, Math.max(11, maxLen + 3)) };
-    });
-  });
-
-  const safeFile = filename.toLowerCase().endsWith('.xlsx') ? filename : `${filename}.xlsx`;
-  const buf = await wb.xlsx.writeBuffer();
->>>>>>> 16878ac5913ee802df898e417e3615c61007617c
   const blob = new Blob([buf], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });

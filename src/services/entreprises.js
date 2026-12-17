@@ -1,41 +1,16 @@
+import { entreprisesApi } from '../features/entreprises/api';
+import { pointeusesApi } from '../features/pointeuses/api';
+import { modulesApi } from '../features/modules/api';
 import client from './http/client';
 
-export const getEntreprises = async () => {
-  const response = await client.get('/api/entreprises');
-  return response.data;
-};
+export const getEntreprises = () => entreprisesApi.list();
+export const getEntreprise = (id) => entreprisesApi.get(id);
+export const createEntreprise = (data) => entreprisesApi.create(data);
+export const updateEntreprise = (id, data) => entreprisesApi.update(id, data);
+export const archiveEntreprise = (id) => entreprisesApi.archive(id);
 
-export const getEntreprise = async (id) => {
-  const response = await client.get(`/api/entreprises/${id}`);
-  return response.data;
-};
-
-export const createEntreprise = async (data) => {
-  const response = await client.post('/api/entreprises', data);
-  return response.data;
-};
-
-export const updateEntreprise = async (id, data) => {
-  const response = await client.put(`/api/entreprises/${id}`, data);
-  return response.data;
-};
-
-export const archiveEntreprise = async (id) => {
-  const response = await client.delete(`/api/entreprises/${id}`);
-  return response.data;
-};
-
-export const getSites = async (entrepriseId) => {
-  const response = await client.get('/api/sites', {
-    params: entrepriseId ? { entreprise_id: entrepriseId } : {},
-  });
-  return response.data;
-};
-
-export const createSite = async (data) => {
-  const response = await client.post('/api/sites', data);
-  return response.data;
-};
+export const getSites = (entrepriseId) => pointeusesApi.sitesForEntreprise(entrepriseId);
+export const createSite = (data) => pointeusesApi.createSite(data);
 
 export const getModulesEntreprise = async (entrepriseId) => {
   const response = await client.get(`/api/admin/entreprises/${entrepriseId}/modules`);
@@ -43,11 +18,11 @@ export const getModulesEntreprise = async (entrepriseId) => {
 };
 
 export const activerModule = async (entrepriseId, moduleCode) => {
-  const response = await client.put(`/api/admin/entreprises/${entrepriseId}/modules/${moduleCode}`, {});
+  const response = await modulesApi.activate(entrepriseId, moduleCode);
   return response.data;
 };
 
 export const desactiverModule = async (entrepriseId, moduleCode) => {
-  const response = await client.delete(`/api/admin/entreprises/${entrepriseId}/modules/${moduleCode}`);
+  const response = await modulesApi.deactivate(entrepriseId, moduleCode);
   return response.data;
 };

@@ -18,6 +18,7 @@ export default function PairedPointagesTable({
   sortDir = 'desc',
   onSortChange,
   onSelectSession,
+  onRegularizeSession,
   emptyMessage = 'Aucun pointage enregistré.',
 }) {
   if (!sessions || sessions.length === 0) {
@@ -37,6 +38,8 @@ export default function PairedPointagesTable({
       </div>
     );
   }
+
+  const todayKey = new Date().toISOString().slice(0, 10);
 
   const renderHeaderBtn = (key, label) => {
     const sortable = Boolean(onSortChange);
@@ -80,7 +83,7 @@ export default function PairedPointagesTable({
           style={{
             width: '100%',
             borderCollapse: 'collapse',
-            minWidth: showEmployee ? 540 : 340,
+            minWidth: showEmployee ? 560 : 360,
             fontVariantNumeric: 'tabular-nums',
           }}
         >
@@ -116,6 +119,13 @@ export default function PairedPointagesTable({
             {sessions.map((row) => {
               const hasSortie = Boolean(row.sortiePt);
               const isOpen = !row.rejected && Boolean(row.entreePt) && !hasSortie;
+              const isPastOpen = isOpen && Boolean(row.dateKey) && row.dateKey < todayKey;
+              const isRegularized = Boolean(
+                row.entreePt?.regularisation ||
+                  row.sortiePt?.regularisation ||
+                  String(row.entreePt?.methode || '').toLowerCase() === 'manuel' ||
+                  String(row.sortiePt?.methode || '').toLowerCase() === 'manuel'
+              );
               let statusLabel = 'Présent';
               let statusColor = colors.successText;
               let dotColor = colors.success;
@@ -126,6 +136,10 @@ export default function PairedPointagesTable({
                 dotColor = colors.danger;
               } else if (row.isRetard) {
                 statusLabel = row.retardMinutes ? `Retard ${row.retardMinutes}m` : 'Retard';
+                statusColor = colors.warningText;
+                dotColor = colors.warning;
+              } else if (isPastOpen) {
+                statusLabel = 'Sortie manquante';
                 statusColor = colors.warningText;
                 dotColor = colors.warning;
               } else if (isOpen) {
@@ -201,27 +215,65 @@ export default function PairedPointagesTable({
                     {hasSortie ? row.sortieTime : '-'}
                   </td>
                   <td style={{ padding: '12px', whiteSpace: 'nowrap' }}>
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 6,
-                        fontSize: 12.5,
-                        fontWeight: 600,
-                        color: statusColor,
-                      }}
-                    >
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <span
                         style={{
-                          width: 7,
-                          height: 7,
-                          borderRadius: '50%',
-                          backgroundColor: dotColor,
-                          flexShrink: 0,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          fontSize: 12.5,
+                          fontWeight: 600,
+                          color: statusColor,
                         }}
-                      />
-                      <span>{statusLabel}</span>
-                    </span>
+                      >
+                        <span
+                          style={{
+                            width: 7,
+                            height: 7,
+                            borderRadius: '50%',
+                            backgroundColor: dotColor,
+                            flexShrink: 0,
+                          }}
+                        />
+                        <span>{statusLabel}</span>
+                      </span>
+                      {isRegularized && (
+                        <span
+                          style={{
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            padding: '2px 6px',
+                            borderRadius: 6,
+                            backgroundColor: colors.infoSoft,
+                            border: `1px solid ${colors.infoBorder}`,
+                            color: colors.infoText,
+                          }}
+                        >
+                          Régularisé
+                        </span>
+                      )}
+                      {isOpen && onRegularizeSession && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onRegularizeSession(row);
+                          }}
+                          style={{
+                            padding: '3px 8px',
+                            borderRadius: 6,
+                            border: `1px solid ${colors.primary}`,
+                            backgroundColor: colors.accentSurface,
+                            color: colors.primary,
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Régulariser
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               );

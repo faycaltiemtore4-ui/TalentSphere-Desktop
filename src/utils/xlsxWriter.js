@@ -6,10 +6,36 @@ const REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const CT = 'http://schemas.openxmlformats.org/package/2006/content-types';
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const encode = (s) => new TextEncoder().encode(s);
+const stripXmlControlChars = (str) => {
+  let out = '';
+  for (let i = 0; i < str.length; i += 1) {
+    const code = str.charCodeAt(i);
+    if (
+      code <= 0x08 ||
+      code === 0x0b ||
+      code === 0x0c ||
+      (code >= 0x0e && code <= 0x1f) ||
+      code === 0xfffe ||
+      code === 0xffff
+    ) {
+      continue;
+    }
+    out += str[i];
+  }
+  return out;
+};
+const sanitizeSheetStem = (str) =>
+  Array.from(str, (ch) => {
+    const code = ch.charCodeAt(0);
+    if (code <= 0x1f || '\\/*?:[]'.includes(ch)) return ' ';
+    return ch;
+  })
+    .join('')
+    .trim()
+    .replace(/^'+|'+$/g, '');
 const xml = (val) => {
   const s = String(val ?? '');
-  return (s.toWellFormed ? s.toWellFormed() : s)
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/gu, '')
+  return stripXmlControlChars(s.toWellFormed ? s.toWellFormed() : s)
     .replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'})[c]);
 };
 
@@ -44,7 +70,7 @@ export function makeXlsx(sheets) {
   const names = new Set();
   const specs = sheets.map((sheet, i) => {
     const fallback = 'Feuille_'+(i+1);
-    const stem = String(sheet.name || fallback).replace(/[\\/*?:\[\]\u0000-\u001F]/g,' ').trim().replace(/^'+|'+$/g,'') || fallback;
+    const stem = sanitizeSheetStem(String(sheet.name || fallback)) || fallback;
     let name = stem.slice(0,31), dup = 1;
     while (names.has(name.toLowerCase())) { const tail=' ('+(++dup)+')';name=stem.slice(0,31-tail.length)+tail; }
     names.add(name.toLowerCase());
