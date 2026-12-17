@@ -47,18 +47,6 @@ import {
 import PairedPointagesTable from './PairedPointagesTable';
 import { colors } from '../theme/colors';
 
-function isTodayClock(raw) {
-  if (!raw) return false;
-  const d = new Date(raw);
-  if (Number.isNaN(d.getTime())) return false;
-  const now = new Date();
-  return (
-    d.getFullYear() === now.getFullYear() &&
-    d.getMonth() === now.getMonth() &&
-    d.getDate() === now.getDate()
-  );
-}
-
 export default function QrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
   const parsed = parseQrPayload(rawQr);
   const [rhFlowBypassed, setRhFlowBypassed] = useState(false);
@@ -94,8 +82,6 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
   const [showFallbackLogin, setShowFallbackLogin] = useState(false);
   const [serverAuthBlocked, setServerAuthBlocked] = useState(false);
 
-  const [typePointage, setTypePointage] = useState('entree');
-  const manualTypeRef = useRef(false);
   const autoEnrolledRef = useRef(false);
   const pendingAutoClockRef = useRef(false);
   const [gpsStatus, setGpsStatus] = useState(null);
@@ -149,7 +135,8 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
     };
   }, [sitesQuery.data, parsed.site_id, parsed.entreprise_id, user?.entreprise_id, resolvedQrMeta]);
 
-  const canAttemptClock = Boolean(authed || (parsed.kind === 'clock' && parsed.signed && !parsed.expired));
+  // QR de site permanent : pointage possible sans connexion ni signature.
+  const canAttemptClock = Boolean(authed || (parsed.kind === 'clock' && parsed.valid && !parsed.expired));
   const scanLink =
     parsed.signed && !parsed.expired
       ? buildUniversalQrUrl(parsed.raw, getPublicQrBaseUrl(), matchedSite)
@@ -206,18 +193,6 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
     },
     enabled: Boolean(authed && parsed.kind === 'clock'),
   });
-
-  useEffect(() => {
-    if (manualTypeRef.current) return;
-    const list = recentClocksQuery.data || [];
-    const todayLatest = list.find((pt) =>
-      isTodayClock(pt.date_heure || pt.horodatage || pt.date || pt.created_at)
-    );
-    if (!todayLatest) return;
-    const lastType = String(todayLatest.type_pointage || todayLatest.type || '').toLowerCase();
-    if (lastType === 'entree') setTypePointage('sortie');
-    else if (lastType === 'sortie') setTypePointage('entree');
-  }, [recentClocksQuery.data]);
 
   const enrollMutation = useMutation({
     mutationFn: async ({ employeId, payload }) => {
@@ -350,15 +325,19 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
         saveEnrolledMobileInfo(restored);
         setEnrolledInfo(restored);
       }
-      const nextType = typePointage === 'entree' ? 'sortie' : 'entree';
-      manualTypeRef.current = false;
-      setTypePointage(nextType);
+      // Le serveur détermine automatiquement entrée/sortie (dernier pointage du jour).
+      const recordedType = String(res?.type_pointage || res?.pointage?.type_pointage || '').toLowerCase();
       setActionResult({
         type: 'success',
-        title: `Pointage ${typePointage === 'sortie' ? 'Sortie' : 'Entrée'} enregistré`,
+        title:
+          recordedType === 'sortie'
+            ? 'Sortie enregistrée'
+            : recordedType === 'entree'
+              ? 'Entrée enregistrée'
+              : 'Pointage enregistré',
         message:
           res?.message ||
-          `Votre ${typePointage === 'sortie' ? 'sortie' : 'entrée'} sur ${matchedSite?.nom || 'le site'} est validée.`,
+          `Votre pointage sur ${matchedSite?.nom || 'le site'} est validée.`,
       });
     },
     onError: (err, payload) => {
@@ -366,9 +345,9 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
         setServerAuthBlocked(true);
         setActionResult({
           type: 'error',
-          title: 'Autorisation serveur requise (401)',
+          title: 'Téléphone non enrôlé',
           message:
-            "Le serveur backend exige actuellement une session connectée pour enregistrer ce pointage. Connectez-vous ci-dessous ou autorisez device_id sur /api/pointages/mobile.",
+            "Ce navigateur n'est pas encore associé à votre fiche employé. Faites scanner votre QR Code RH (fourni par les RH) pour lier ce téléphone automatiquement, puis scannez à nouveau le QR du site pour pointer.",
         });
         return;
       }
@@ -406,7 +385,9 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
       const pos = await getBrowserPosition();
       setGpsStatus(pos);
       const geoCheck = evaluateSiteGeofence(matchedSite, pos);
-      if (!geoCheck.ok) {
+      // Site sans coordonnées côté web anonyme : le serveur tranchera (il connaît
+      // la vraie position du site et applique la géofence officielle).
+      if (!geoCheck.ok && geoCheck.reason !== 'missing_site_gps') {
         setActionResult({
           type: 'error',
           title: geoCheck.reason === 'out_of_range' ? 'Pointage bloqué — Hors site' : 'Pointage impossible',
@@ -421,7 +402,6 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
         employe_id: resolvedEmployeId || undefined,
         qr_token: parsed.raw,
         device_id: deviceId,
-        type_pointage: typePointage,
         latitude: pos.latitude,
         longitude: pos.longitude,
         accuracy: pos.accuracy,
@@ -668,7 +648,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
               <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 1 }} />
               <span>
                 {parsed.expired
-                  ? 'Ce QR Code signé a expiré. Demandez au service RH de le régénérer.'
+                  ? 'Ce QR Code a expiré. Demandez un QR à jour au service RH.'
                   : "Ce QR Code n'est pas valide ou est incomplet."}
               </span>
             </div>
@@ -686,7 +666,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
                   }}
                 >
                   <div className="spinner" style={{ width: 22, height: 22 }} />
-                  <span>Association du téléphone après validation des RH…</span>
+                  <span>Association du téléphone en cours…</span>
                 </div>
               ) : actionResult ? (
                 <div
@@ -817,9 +797,8 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
                   marginBottom: 10,
                 }}
               >
-                Utilisez le QR signé du site sur le téléphone enrôlé par les RH. Connectez-vous si les RH doivent initialiser ce téléphone.
+                Ce QR de pointage n&apos;est pas valide. Scannez l&apos;affiche QR permanente du site.
               </div>
-              {renderFallbackLoginForm()}
             </div>
           ) : (
             <div>
@@ -877,39 +856,10 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
                 </div>
               )}
 
-              <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-                {[
-                  ['entree', 'Entrée'],
-                  ['sortie', 'Sortie'],
-                ].map(([k, lbl]) => (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => {
-                      manualTypeRef.current = true;
-                      setTypePointage(k);
-                    }}
-                    style={{
-                      flex: 1,
-                      padding: 12,
-                      borderRadius: 10,
-                      border: `1px solid ${typePointage === k ? colors.teal : colors.border}`,
-                      backgroundColor: typePointage === k ? colors.teal : colors.surfaceMuted,
-                      color: typePointage === k ? '#fff' : colors.text,
-                      fontWeight: 700,
-                      fontSize: 14.5,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {lbl}
-                  </button>
-                ))}
-              </div>
-
               <button
                 type="button"
                 className="btn"
-                style={{ backgroundColor: colors.primary }}
+                style={{ backgroundColor: colors.primary, width: '100%' }}
                 disabled={checkingGps || clockMutation.isPending}
                 onClick={handleClockSubmit}
               >
@@ -919,7 +869,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
                     ? 'Vérification GPS...'
                     : clockMutation.isPending
                       ? 'Enregistrement...'
-                      : `Valider mon pointage (${typePointage === 'sortie' ? 'Sortie' : 'Entrée'})`}
+                      : 'Pointer ma présence'}
                 </span>
               </button>
 
@@ -930,12 +880,13 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
               )}
 
               {serverAuthBlocked && !authed && (
-                <p>Si le lecteur ouvre un navigateur intégré, choisissez « Ouvrir dans le navigateur » et utilisez le même navigateur que lors de l’enrôlement.</p>
+                <p style={{ fontSize: 12.5, color: colors.textMuted, marginTop: 8 }}>
+                  Utilisez le même navigateur que lors de l’enrôlement de votre téléphone. Si besoin, scannez d’abord votre QR Code RH pour (ré)associer ce navigateur.
+                </p>
               )}
               {scanLink && !authed && (
                 <button type="button" className="btn" onClick={copyBrowserLink}>Copier le lien pour Chrome ou Safari</button>
               )}
-              {serverAuthBlocked && !authed && renderFallbackLoginForm()}
             </div>
           )}
 

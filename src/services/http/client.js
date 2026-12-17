@@ -3,14 +3,17 @@ import { API_URL } from '../../config/env';
 import { normalizeError } from './errors';
 
 export function isWebCookieAuthMode() {
-  // Le backend requiert un en-tête Authorization: Bearer <JWT> (et les cookies tiers sont bloqués en iframe).
+  // La session applicative utilise un en-tête Authorization: Bearer <JWT>.
   return false;
 }
 
 const client = axios.create({
   baseURL: API_URL,
   timeout: 30000,
-  withCredentials: false,
+  // Le cookie httpOnly ts_pointage (pointage web sans identifiants, path limité
+  // à /api/pointages/mobile) doit être envoyé ET stocké en cross-origin.
+  // Le backend doit autoriser credentials:true sur son CORS pour cela.
+  withCredentials: true,
 });
 
 let logoutHandler = null;
