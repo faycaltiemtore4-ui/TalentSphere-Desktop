@@ -8,6 +8,14 @@ export function isAllowed(rule, ctx) {
   const { user, permissions = {}, modules = [] } = ctx;
   if (!user) return false;
 
+  // Le module décide de l'USAGE ; superadmin et technicien (rôles globaux) y échappent.
+  // Vérifié AVANT tout autre critère : la porte du module ne doit jamais être
+  // court-circuitée par une règle anyOf combinée (sinon l'espace module serait
+  // visible sans que le module ne soit activé).
+  if (rule.module && !GLOBAL_ROLES.includes(user.role) && !modules.includes(rule.module)) {
+    return false;
+  }
+
   if (Array.isArray(rule.anyOf)) return rule.anyOf.some((r) => isAllowed(r, ctx));
 
   if (rule.roles && !rule.roles.includes(user.role)) return false;
@@ -17,10 +25,6 @@ export function isAllowed(rule, ctx) {
     if (user.role !== ROLES.SUPERADMIN && niveau < (rule.niveau ?? 1)) return false;
   }
 
-  // Le module décide de l'USAGE ; superadmin et technicien (rôles globaux) y échappent
-  if (rule.module && !GLOBAL_ROLES.includes(user.role) && !modules.includes(rule.module)) {
-    return false;
-  }
   return true;
 }
 
