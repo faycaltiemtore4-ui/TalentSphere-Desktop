@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
 import { colors } from '../theme/colors';
+import { useI18n } from '../context/I18nContext';
 
 function SortIndicator({ active, dir }) {
   if (!active) return <ArrowUpDown size={13} style={{ opacity: 0.55, flexShrink: 0 }} />;
@@ -19,8 +20,9 @@ export default function PairedPointagesTable({
   onSortChange,
   onSelectSession,
   onRegularizeSession,
-  emptyMessage = 'Aucun pointage enregistré.',
+  emptyMessage = '',
 }) {
+  const { t } = useI18n();
   if (!sessions || sessions.length === 0) {
     return (
       <div
@@ -34,7 +36,7 @@ export default function PairedPointagesTable({
           border: `1px solid ${colors.border}`,
         }}
       >
-        {emptyMessage}
+        {emptyMessage || t('table.noRecords')}
       </div>
     );
   }
@@ -99,20 +101,20 @@ export default function PairedPointagesTable({
               }}
             >
               <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>
-                {renderHeaderBtn('date', 'Date')}
+                {renderHeaderBtn('date', t('table.date'))}
               </th>
               {showEmployee && (
                 <th style={{ padding: '11px 10px', whiteSpace: 'nowrap' }}>
-                  {renderHeaderBtn('emp', 'Employé')}
+                  {renderHeaderBtn('emp', t('table.employee'))}
                 </th>
               )}
               <th style={{ padding: '11px 10px', whiteSpace: 'nowrap' }}>
-                {renderHeaderBtn('entree', 'Entrée')}
+                {renderHeaderBtn('entree', t('table.entry'))}
               </th>
               <th style={{ padding: '11px 10px', whiteSpace: 'nowrap' }}>
-                {renderHeaderBtn('sortie', 'Sortie')}
+                {renderHeaderBtn('sortie', t('table.exit'))}
               </th>
-              <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>Statut</th>
+              <th style={{ padding: '11px 12px', whiteSpace: 'nowrap' }}>{t('table.status')}</th>
             </tr>
           </thead>
           <tbody>
@@ -126,24 +128,24 @@ export default function PairedPointagesTable({
                   String(row.entreePt?.methode || '').toLowerCase() === 'manuel' ||
                   String(row.sortiePt?.methode || '').toLowerCase() === 'manuel'
               );
-              let statusLabel = 'Présent';
+              let statusLabel = t('table.present');
               let statusColor = colors.successText;
               let dotColor = colors.success;
 
               if (row.rejected) {
-                statusLabel = row.resultat === 'inconnu' ? 'Inconnu' : 'Refusé';
+                statusLabel = row.resultat === 'inconnu' ? t('table.unknown') : t('table.refused');
                 statusColor = colors.dangerText;
                 dotColor = colors.danger;
               } else if (row.isRetard) {
-                statusLabel = row.retardMinutes ? `Retard ${row.retardMinutes}m` : 'Retard';
+                statusLabel = row.retardMinutes ? t('table.lateMin').replace('{min}', row.retardMinutes) : t('table.late');
                 statusColor = colors.warningText;
                 dotColor = colors.warning;
               } else if (isPastOpen) {
-                statusLabel = 'Sortie manquante';
+                statusLabel = t('table.missingExit');
                 statusColor = colors.warningText;
                 dotColor = colors.warning;
               } else if (isOpen) {
-                statusLabel = 'En cours';
+                statusLabel = t('table.inProgress');
                 statusColor = colors.tealText;
                 dotColor = colors.teal;
               }
@@ -249,7 +251,7 @@ export default function PairedPointagesTable({
                             color: colors.infoText,
                           }}
                         >
-                          Régularisé
+                          {t('table.regularized')}
                         </span>
                       )}
                       {isOpen && onRegularizeSession && (
@@ -270,7 +272,7 @@ export default function PairedPointagesTable({
                             cursor: 'pointer',
                           }}
                         >
-                          Régulariser
+                          {t('table.regularize')}
                         </button>
                       )}
                     </div>

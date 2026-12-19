@@ -68,7 +68,7 @@ export default function QrExternalActionScreen({ rawQr, qrMeta = null, onDone })
 }
 
 function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const qc = useQueryClient();
   const { isAuthenticated, token, user, login, refreshProfile } = useAuth();
   const authed = Boolean(user && (isAuthenticated || token));
@@ -426,9 +426,9 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
     setActionResult(null);
     setCheckingGps(true);
     try {
-      const pos = await getBrowserPosition();
+      const pos = await getBrowserPosition(lang);
       setGpsStatus(pos);
-      const geoCheck = evaluateSiteGeofence(matchedSite, pos);
+      const geoCheck = evaluateSiteGeofence(matchedSite, pos, lang);
       // Site sans coordonnées côté web anonyme : le serveur tranchera (il connaît
       // la vraie position du site et applique la géofence officielle).
       if (!geoCheck.ok && geoCheck.reason !== 'missing_site_gps') {

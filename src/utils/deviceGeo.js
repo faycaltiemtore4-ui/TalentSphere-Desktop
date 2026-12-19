@@ -57,7 +57,8 @@ export function haversineDistanceMeters(lat1, lon1, lat2, lon2) {
   return Math.round(R * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x)));
 }
 
-export async function getBrowserPosition() {
+export async function getBrowserPosition(lang = 'fr') {
+  const en = lang === 'en';
   const nativeGeo =
     typeof window !== 'undefined' ? window.talentsphereDesktop?.getNativePosition : null;
   const isWinDesktop =
@@ -73,13 +74,13 @@ export async function getBrowserPosition() {
         is_mocked: false,
       };
     }
-    throw new Error(res?.error || 'Impossible de récupérer la position GPS');
+    throw new Error(res?.error || (en ? 'Impossible to get GPS position' : 'Impossible de récupérer la position GPS'));
   }
 
   try {
     return await new Promise((resolve, reject) => {
       if (typeof navigator === 'undefined' || !navigator.geolocation) {
-        reject(new Error('Géolocalisation non disponible sur ce navigateur'));
+        reject(new Error(en ? 'Geolocation not available in this browser' : 'Géolocalisation non disponible sur ce navigateur'));
         return;
       }
       navigator.geolocation.getCurrentPosition(
@@ -88,7 +89,9 @@ export async function getBrowserPosition() {
           if (accuracy > 250) {
             reject(
               new Error(
-                `Signal GPS trop imprécis (${accuracy} m). Activez la localisation haute précision sur votre téléphone et réessayez.`
+                en
+                  ? `GPS signal too imprecise (${accuracy} m). Enable high-accuracy location on your phone and try again.`
+                  : `Signal GPS trop imprécis (${accuracy} m). Activez la localisation haute précision sur votre téléphone et réessayez.`
               )
             );
             return;
@@ -101,14 +104,21 @@ export async function getBrowserPosition() {
           });
         },
         (err) => {
+          const en = lang === 'en';
           const msg =
             err?.code === 1
-              ? "Localisation refusée : autorisez l'accès à votre position pour vérifier que vous êtes sur site."
+              ? en
+                ? 'Location refused: allow access to your position to verify you are on site.'
+                : "Localisation refusée : autorisez l'accès à votre position pour vérifier que vous êtes sur site."
               : err?.code === 2
-                ? 'Position GPS indisponible pour le moment. Activez la localisation et réessayez.'
+                ? en
+                  ? 'GPS position unavailable for now. Enable location and try again.'
+                  : 'Position GPS indisponible pour le moment. Activez la localisation et réessayez.'
                 : err?.code === 3
-                  ? 'Délai dépassé lors de la lecture GPS. Réessayez sur place.'
-                  : err?.message || 'Impossible de récupérer la position GPS';
+                  ? en
+                    ? 'GPS read timeout. Try again on site.'
+                    : 'Délai dépassé lors de la lecture GPS. Réessayez sur place.'
+                  : err?.message || (en ? 'Impossible to get GPS position' : 'Impossible de récupérer la position GPS');
           reject(new Error(msg));
         },
         { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 }
@@ -203,7 +213,8 @@ export function setPublicQrBaseUrl(value) {
   return clean;
 }
 
-export function evaluateSiteGeofence(site, pos) {
+export function evaluateSiteGeofence(site, pos, lang = 'fr') {
+  const en = lang === 'en';
   const hasSiteCoords =
     site &&
     site.latitude != null &&
@@ -217,8 +228,9 @@ export function evaluateSiteGeofence(site, pos) {
     return {
       ok: false,
       reason: 'missing_site_gps',
-      message:
-        "Vous ne pouvez pas pointer : les coordonnées GPS de ce site ne sont pas configurées. Demandez aux RH de configurer la position du site et de réimprimer le QR.",
+      message: en
+        ? 'You cannot clock in: the GPS coordinates of this site are not configured. Ask HR to configure the site position and reprint the QR.'
+        : "Vous ne pouvez pas pointer : les coordonnées GPS de ce site ne sont pas configurées. Demandez aux RH de configurer la position du site et de réimprimer le QR.",
     };
   }
 
@@ -226,8 +238,9 @@ export function evaluateSiteGeofence(site, pos) {
     return {
       ok: false,
       reason: 'missing_device_gps',
-      message:
-        "Vous ne pouvez pas pointer : votre position GPS n'a pas pu être vérifiée. Activez la géolocalisation et réessayez sur site.",
+      message: en
+        ? 'You cannot clock in: your GPS position could not be verified. Enable location and try again on site.'
+        : "Vous ne pouvez pas pointer : votre position GPS n'a pas pu être vérifiée. Activez la géolocalisation et réessayez sur site.",
     };
   }
 
@@ -242,18 +255,22 @@ export function evaluateSiteGeofence(site, pos) {
     return {
       ok: false,
       reason: 'invalid_distance',
-      message: 'Vous ne pouvez pas pointer : calcul de distance GPS impossible.',
+      message: en
+        ? 'You cannot clock in: GPS distance calculation impossible.'
+        : 'Vous ne pouvez pas pointer : calcul de distance GPS impossible.',
     };
   }
 
   if (dist > rayon) {
-    const siteLabel = site.nom ? `« ${site.nom} »` : 'du site';
+    const siteLabel = site.nom ? (en ? `"${site.nom}"` : `« ${site.nom} »`) : en ? 'the site' : 'du site';
     return {
       ok: false,
       reason: 'out_of_range',
       dist,
       rayon,
-      message: `Vous ne pouvez pas pointer : vous n'êtes pas sur le site (${dist} m de ${siteLabel}, rayon autorisé : ${rayon} m).`,
+      message: en
+        ? `You cannot clock in: you are not on site (${dist} m from ${siteLabel}, allowed radius: ${rayon} m).`
+        : `Vous ne pouvez pas pointer : vous n'êtes pas sur le site (${dist} m de ${siteLabel}, rayon autorisé : ${rayon} m).`,
     };
   }
 
