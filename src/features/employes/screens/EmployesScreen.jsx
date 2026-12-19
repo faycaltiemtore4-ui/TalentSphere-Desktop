@@ -3544,9 +3544,17 @@ export default function EmployesScreen({ sectionMode = 'all', onNavigateAdmin })
               <option value="">Sélectionner une pointeuse...</option>
               {availablePointeuses.map((p) => {
                 const online = isTerminalOnline(p);
+                // Nom complet sans doublon : le nom auto-composé contient déjà
+                // le site et/ou le serial ; on n'ajoute que ce qui manque.
+                const nom = p.nom || p.serial || '';
+                const extra = [
+                  p.site_nom && !nom.includes(p.site_nom) ? p.site_nom : null,
+                  p.serial && !nom.includes(p.serial) ? p.serial : null,
+                ].filter(Boolean);
+                const label = [...(nom ? [nom] : []), ...extra].join(' • ');
                 return (
                   <option key={p.id} value={p.serial}>
-                    {p.nom || p.serial} ({p.serial}) — {online ? '🟢 En ligne' : '🔴 Hors ligne'}
+                    {label || p.serial} — {online ? '🟢 En ligne' : '🔴 Hors ligne'}
                   </option>
                 );
               })}
