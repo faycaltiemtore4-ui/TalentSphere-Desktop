@@ -48,6 +48,7 @@ import {
 } from '../utils/pointagePairing';
 import PairedPointagesTable from './PairedPointagesTable';
 import { colors } from '../theme/colors';
+import { useI18n } from '../context/I18nContext';
 
 export default function QrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
   const parsed = parseQrPayload(rawQr);
@@ -67,6 +68,7 @@ export default function QrExternalActionScreen({ rawQr, qrMeta = null, onDone })
 }
 
 function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
+  const { t } = useI18n();
   const qc = useQueryClient();
   const { isAuthenticated, token, user, login, refreshProfile } = useAuth();
   const authed = Boolean(user && (isAuthenticated || token));
@@ -148,9 +150,9 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
   const copyBrowserLink = async () => {
     try {
       await navigator.clipboard.writeText(scanLink);
-      setActionResult({ type: 'success', title: 'Lien copié', message: 'Collez-le dans votre navigateur habituel.' });
+      setActionResult({ type: 'success', title: t('qrWeb.linkCopied'), message: t('qrWeb.linkCopiedMsg') });
     } catch {
-      setActionResult({ type: 'error', title: 'Copie indisponible', message: 'Utilisez « Ouvrir dans le navigateur » dans votre lecteur de QR.' });
+      setActionResult({ type: 'error', title: t('qrWeb.copyUnavailable'), message: t('qrWeb.copyUnavailableMsg') });
     }
   };
 
@@ -217,7 +219,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
             { skipAuthLogout: true }
           );
           if (claimed?.status !== 'approved') {
-            throw new Error(claimed?.message || 'Enrôlement indisponible. Réessayez dans un instant.');
+            throw new Error(claimed?.message || t('qrWeb.enrollUnavailableRetry'));
           }
           return claimed;
         }
@@ -234,7 +236,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
         [res?.employe?.prenom || res?.prenom, res?.employe?.nom || res?.nom]
           .filter(Boolean)
           .join(' ') ||
-        (parsed.matricule ? `Matricule ${parsed.matricule}` : `Employé #${vars.employeId}`);
+        (parsed.matricule ? `${t('qrWeb.matriculePrefix')} ${parsed.matricule}` : `${t('qrWeb.employeeHash')}${vars.employeId}`);
       const nextInfo = {
         employe_id: vars.employeId,
         entreprise_id: parsed.entreprise_id || user?.entreprise_id || '',
@@ -249,10 +251,12 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
       qc.invalidateQueries({ queryKey: ['employes'] });
       setActionResult({
         type: 'success',
-        title: 'Téléphone enrôlé',
+        title: t('qrWeb.phoneEnrolled'),
         message:
           res?.message ||
-          `Cet appareil (${deviceId}) est maintenant lié à ${resolvedNom}. Vous pouvez scanner le QR d'un site avec Google Lens ou votre caméra pour pointer.`,
+          t('qrWeb.phoneEnrolledMsg')
+            .replace('{device}', deviceId)
+            .replace('{name}', resolvedNom),
       });
     },
     onError: (err) => {
@@ -260,26 +264,23 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
         setServerAuthBlocked(true);
         setActionResult({
           type: 'error',
-          title: 'Autorisation serveur requise (401)',
-          message:
-            "Les RH doivent ouvrir une session autorisée pour enrôler ce téléphone. Ensuite, vous pourrez pointer sans vous connecter.",
+          title: t('qrWeb.serverAuthRequired'),
+          message: t('qrWeb.serverAuthRequiredMsg'),
         });
         return;
       }
       if (err?.status === 403) {
         setActionResult({
           type: 'error',
-          title: 'Accès refusé (403)',
-          message:
-            err?.message ||
-            "Le serveur refuse l'enrôlement avec ce compte ou ce QR. Demandez aux RH un QR signé ou connectez-vous avec un compte autorisé.",
+          title: t('qrWeb.accessDenied'),
+          message: err?.message || t('qrWeb.accessDeniedMsg'),
         });
         return;
       }
       setActionResult({
         type: 'error',
-        title: "Échec de l'enrôlement",
-        message: err?.message || "Impossible d'enrôler cet appareil.",
+        title: t('qrWeb.enrollFailed'),
+        message: err?.message || t('qrWeb.enrollFailedMsg'),
       });
     },
   });
@@ -369,13 +370,13 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
         type: 'success',
         title:
           recordedType === 'sortie'
-            ? 'Sortie enregistrée'
+            ? t('qrWeb.exitSaved')
             : recordedType === 'entree'
-              ? 'Entrée enregistrée'
-              : 'Pointage enregistré',
+              ? t('qrWeb.entrySaved')
+              : t('qrWeb.clockSaved'),
         message:
           res?.message ||
-          `Votre pointage sur ${matchedSite?.nom || 'le site'} est validée.`,
+          t('qrWeb.clockValidated').replace('{site}', matchedSite?.nom || t('qrWeb.siteWord')),
       });
     },
     onError: (err, payload) => {
@@ -383,9 +384,8 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
         setServerAuthBlocked(true);
         setActionResult({
           type: 'error',
-          title: 'Téléphone non enrôlé',
-          message:
-            "Ce navigateur n'est pas encore associé à votre fiche employé. Faites scanner votre QR Code RH (fourni par les RH) : c'est une étape unique par navigateur (la liaison vaut 90 jours), puis scannez à nouveau le QR du site pour pointer.",
+          title: t('qrWeb.phoneNotEnrolled'),
+          message: t('qrWeb.phoneNotEnrolledMsg'),
         });
         return;
       }
@@ -396,7 +396,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
         navigator.onLine === false;
       if (transient) {
         enqueueOfflineClock({
-          site_nom: matchedSite?.nom || 'Site',
+          site_nom: matchedSite?.nom || t('qrWeb.siteFallbackWord'),
           payload: { ...payload, horodatage: payload?.horodatage || new Date().toISOString() },
         });
         // Un serveur Render éteint met parfois ~60 s à se réveiller : on
@@ -408,16 +408,15 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
         });
         setActionResult({
           type: 'success',
-          title: 'Pointage sauvegardé hors ligne',
-          message:
-            'Connexion momentanément indisponible — votre pointage sera synchronisé automatiquement dès que le serveur sera de nouveau disponible.',
+          title: t('qrWeb.savedOffline'),
+          message: t('qrWeb.savedOfflineMsg'),
         });
         return;
       }
       setActionResult({
         type: 'error',
-        title: 'Pointage refusé',
-        message: err?.message || 'Impossible de valider votre pointage.',
+        title: t('qrWeb.clockRefused'),
+        message: err?.message || t('qrWeb.clockRefusedMsg'),
       });
     },
   });
@@ -435,7 +434,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
       if (!geoCheck.ok && geoCheck.reason !== 'missing_site_gps') {
         setActionResult({
           type: 'error',
-          title: geoCheck.reason === 'out_of_range' ? 'Pointage bloqué — Hors site' : 'Pointage impossible',
+          title: geoCheck.reason === 'out_of_range' ? t('qrWeb.blockedOffSite') : t('qrWeb.clockImpossible'),
           message: geoCheck.message,
         });
         return;
@@ -455,10 +454,11 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
     } catch (geoErr) {
       setActionResult({
         type: 'error',
-        title: 'Pointage bloqué — Position GPS requise',
-        message: `Vous ne pouvez pas pointer : ${
-          geoErr?.message || 'activez la géolocalisation haute précision sur votre téléphone pour prouver que vous êtes sur site.'
-        }`,
+        title: t('qrWeb.gpsRequiredTitle'),
+        message: t('qrWeb.gpsRequiredMsg').replace(
+          '{reason}',
+          geoErr?.message || t('qrWeb.gpsDefaultReason')
+        ),
       });
     } finally {
       setCheckingGps(false);
@@ -477,7 +477,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
     e.preventDefault();
     const candidates = resolveLoginCandidates(identifier);
     if (candidates.length === 0 || !password) {
-      setLoginError('Saisissez votre identifiant et votre mot de passe.');
+      setLoginError(t('qrWeb.loginMissing'));
       return;
     }
     setLoginBusy(true);
@@ -498,7 +498,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
         }
       }
       if (!loggedIn) {
-        throw lastErr || new Error('Identifiants invalides.');
+        throw lastErr || new Error(t('qrWeb.invalidCredentials'));
       }
       saveLastLoginIdentifier(identifier);
       const wasClockScreen = parsed.kind === 'clock';
@@ -512,7 +512,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
         pendingAutoClockRef.current = true;
       }
     } catch (err) {
-      setLoginError(err?.message || 'Identifiants invalides.');
+      setLoginError(err?.message || t('qrWeb.invalidCredentials'));
     } finally {
       setLoginBusy(false);
     }
@@ -543,12 +543,12 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
       }}
     >
       <div style={{ fontSize: 12.5, color: colors.textMuted, marginBottom: 8 }}>
-        Connexion de secours (si le serveur refuse l&apos;accès sans session) :
+        {t('qrWeb.fallbackLoginTitle')}
       </div>
       <input
         className="input"
         type="text"
-        placeholder="Email, téléphone ou matricule"
+        placeholder={t('qrWeb.identifierPlaceholder')}
         autoComplete="username"
         autoCapitalize="none"
         value={identifier}
@@ -558,7 +558,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
         <input
           className="input"
           type={showPwd ? 'text' : 'password'}
-          placeholder="Mot de passe"
+          placeholder={t('qrWeb.passwordPlaceholder')}
           autoComplete="current-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
@@ -567,7 +567,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
         <button
           type="button"
           onClick={() => setShowPwd((v) => !v)}
-          aria-label="Afficher ou masquer le mot de passe"
+          aria-label={t('qrWeb.togglePwdAria')}
           style={{
             position: 'absolute',
             right: 10,
@@ -596,10 +596,10 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
         <LogIn size={17} />
         <span>
           {loginBusy
-            ? 'Connexion...'
+            ? t('qrWeb.loggingIn')
             : parsed.kind === 'enroll'
-              ? 'Se connecter et finaliser'
-              : 'Se connecter et pointer'}
+              ? t('qrWeb.connectAndFinish')
+              : t('qrWeb.connectAndClock')}
         </span>
       </button>
     </form>
@@ -646,17 +646,17 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
             <div>
               <div style={{ fontSize: 17, fontWeight: 700, color: colors.text }}>
                 {parsed.kind === 'enroll'
-                  ? 'Enrôlement par appareil unique'
+                  ? t('qrWeb.singleDeviceEnroll')
                   : parsed.kind === 'clock'
-                    ? 'Pointage QR Code'
-                    : 'QR Code TalentSphere'}
+                    ? t('qrWeb.clockTitle')
+                    : t('qrWeb.qrTitle')}
               </div>
               <div style={{ fontSize: 12.5, color: colors.textMuted }}>
                 {parsed.kind === 'enroll'
                   ? parsed.matricule
-                    ? `Matricule : ${parsed.matricule}`
-                    : `Employé #${parsed.employe_id || ''}`
-                  : matchedSite?.nom || `Site #${parsed.site_id || ''}`}
+                    ? `${t('qrWeb.matriculeLabel')} ${parsed.matricule}`
+                    : `${t('qrWeb.employeeHash')}${parsed.employe_id || ''}`
+                  : matchedSite?.nom || `${t('qrWeb.siteHash')}${parsed.site_id || ''}`}
               </div>
             </div>
           </div>
@@ -673,7 +673,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
               wordBreak: 'break-all',
             }}
           >
-            Identifiant unique de l&apos;appareil : <strong style={{ color: colors.text }}>{deviceId}</strong>
+            {t('qrWeb.deviceUniqueId')} <strong style={{ color: colors.text }}>{deviceId}</strong>
           </div>
 
           {!parsed.valid || parsed.kind === 'unknown' || parsed.expired ? (
@@ -692,9 +692,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
             >
               <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 1 }} />
               <span>
-                {parsed.expired
-                  ? 'Ce QR Code a expiré. Demandez un QR à jour au service RH.'
-                  : "Ce QR Code n'est pas valide ou est incomplet."}
+                {parsed.expired ? t('qrWeb.qrExpiredMsg') : t('qrWeb.qrInvalidMsg')}
               </span>
             </div>
           ) : parsed.kind === 'enroll' ? (
@@ -711,7 +709,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
                   }}
                 >
                   <div className="spinner" style={{ width: 22, height: 22 }} />
-                  <span>Association du téléphone en cours…</span>
+                  <span>{t('qrWeb.associating')}</span>
                 </div>
               ) : actionResult ? (
                 <div
@@ -763,7 +761,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
                       marginBottom: 12,
                     }}
                   >
-                    Connectez-vous ci-dessous avec vos identifiants employé (ou un compte RH) pour lier cet appareil, ou tentez l&apos;enrôlement direct.
+                    {t('qrWeb.loginToLinkHint')}
                   </div>
                   <button
                     type="button"
@@ -783,7 +781,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
                     }}
                   >
                     <Smartphone size={17} />
-                    <span>Enrôler cet appareil</span>
+                    <span>{t('qrWeb.enrollThisDevice')}</span>
                   </button>
                   {renderFallbackLoginForm()}
                 </div>
@@ -801,7 +799,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
                     }}
                   >
                     <RefreshCw size={15} />
-                    <span>Réessayer avec l&apos;ID appareil</span>
+                    <span>{t('qrWeb.retryWithDeviceId')}</span>
                   </button>
                   {!authed && !showFallbackLogin && !serverAuthBlocked && (
                     <button
@@ -820,7 +818,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
                         cursor: 'pointer',
                       }}
                     >
-                      Se connecter (secours)
+                      {t('qrWeb.loginRescue')}
                     </button>
                   )}
                 </div>
@@ -842,7 +840,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
                   marginBottom: 10,
                 }}
               >
-                Ce QR de pointage n&apos;est pas valide. Scannez l&apos;affiche QR permanente du site.
+                {t('qrWeb.invalidClockQr')}
               </div>
             </div>
           ) : (
@@ -860,7 +858,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
                     marginBottom: 12,
                   }}
                 >
-                  Appareil reconnu : {enrolledInfo.nom || `Employé #${enrolledInfo.employe_id}`}
+                  {t('qrWeb.deviceRecognized')} {enrolledInfo.nom || `${t('qrWeb.employeeHash')}${enrolledInfo.employe_id}`}
                 </div>
               )}
 
@@ -911,26 +909,26 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
                 <MapPin size={17} />
                 <span>
                   {checkingGps
-                    ? 'Vérification GPS...'
+                    ? t('qrWeb.checkingGps')
                     : clockMutation.isPending
-                      ? 'Enregistrement...'
-                      : 'Pointer ma présence'}
+                      ? t('qrWeb.savingClock')
+                      : t('qrWeb.clockInBtn')}
                 </span>
               </button>
 
               {gpsStatus && (
                 <div style={{ fontSize: 11.5, color: colors.textMuted, marginTop: 8, textAlign: 'center' }}>
-                  Position vérifiée (±{gpsStatus.accuracy} m)
+                  {t('qrWeb.positionVerified').replace('{accuracy}', gpsStatus.accuracy)}
                 </div>
               )}
 
               {serverAuthBlocked && !authed && (
                 <p style={{ fontSize: 12.5, color: colors.textMuted, marginTop: 8 }}>
-                  Utilisez le même navigateur que lors de l’enrôlement de votre téléphone. Si besoin, scannez d’abord votre QR Code RH pour (ré)associer ce navigateur.
+                  {t('qrWeb.sameBrowserHint')}
                 </p>
               )}
               {scanLink && !authed && (
-                <button type="button" className="btn" onClick={copyBrowserLink}>Copier le lien pour Chrome ou Safari</button>
+                <button type="button" className="btn" onClick={copyBrowserLink}>{t('qrWeb.copyLinkBtn')}</button>
               )}
             </div>
           )}
@@ -955,7 +953,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
               gap: 6,
             }}
           >
-            <span>Accéder à l&apos;application complète</span>
+            <span>{t('qrWeb.openFullApp')}</span>
             <ArrowRight size={15} />
           </button>
         </div>
@@ -965,7 +963,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
             <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 8 }}>
               <Clock size={16} color={colors.teal} />
               <span style={{ fontSize: 14.5, fontWeight: 700, color: colors.text }}>
-                Vos pointages QR (Entrée / Sortie)
+                {t('qrWeb.recentClocksTitle')}
               </span>
             </div>
             <PairedPointagesTable
@@ -974,7 +972,7 @@ function ExistingQrExternalActionScreen({ rawQr, qrMeta = null, onDone }) {
               sortKey={sortKey}
               sortDir={sortDir}
               onSortChange={handleSortChange}
-              emptyMessage="Aucun pointage QR récent."
+              emptyMessage={t('qrWeb.noRecentClocks')}
             />
           </div>
         )}
