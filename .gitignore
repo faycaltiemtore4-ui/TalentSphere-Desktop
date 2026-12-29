@@ -41,3 +41,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# secrets locaux (ne jamais committer)
+.env

@@ -579,6 +579,7 @@ export function buildPeriodPayrollSummary({
 
       dayDetails.push({
         ...dayRow,
+        gravite_retard: presRec?.gravite_retard || null,
         tasksCount: dayTasks,
         retenue: fin.retenue,
         bonusFerie: fin.bonusFerie,

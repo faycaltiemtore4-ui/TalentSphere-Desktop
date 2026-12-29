@@ -31,4 +31,13 @@ export const entreprisesApi = {
     const { data } = await client.put(`/api/entreprises/${id}/paie-settings`, payload);
     return data;
   },
+  getRetardSettings: async (id) => {
+    if (!id) return null;
+    const { data } = await client.get(`/api/entreprises/${id}/retard-settings`);
+    return data;
+  },
+  updateRetardSettings: async (id, payload) => {
+    const { data } = await client.put(`/api/entreprises/${id}/retard-settings`, payload);
+    return data;
+  },
 };

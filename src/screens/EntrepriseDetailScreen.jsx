@@ -4,6 +4,7 @@ import { pointagesApi } from '../features/pointages/api';
 import { pointeusesApi } from '../features/pointeuses/api';
 import { employesApi } from '../features/employes/api';
 import { entreprisesApi } from '../features/entreprises/api';
+import { rapportsPlanifiesApi } from '../features/rapports/apiPlanifies';
 import { modulesApi } from '../features/modules/api';
 import {
   clearLocalTasksForEmployees,
@@ -53,6 +54,25 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
   const [rhJourDebutPaie, setRhJourDebutPaie] = useState('1');
   const [rhSeuilHeuresSup, setRhSeuilHeuresSup] = useState('40');
   const [rhTauxHeuresSup, setRhTauxHeuresSup] = useState('1.25');
+  const [retardTolerance, setRetardTolerance] = useState('15');
+  const [retardSeuilLeger, setRetardSeuilLeger] = useState('30');
+  const [retardSeuilMoyen, setRetardSeuilMoyen] = useState('120');
+  const [retardActif, setRetardActif] = useState(true);
+  const [plansRapport, setPlansRapport] = useState([]);
+  const [planType, setPlanType] = useState('hebdomadaire');
+  const [planJourSemaine, setPlanJourSemaine] = useState('1');
+  const [planJourMois, setPlanJourMois] = useState('1');
+  const [planHeure, setPlanHeure] = useState('08:00');
+  const [planDestinataires, setPlanDestinataires] = useState('');
+  const JOURS_SEMAINE_LABELS = {
+    1: 'Lundi',
+    2: 'Mardi',
+    3: 'Mercredi',
+    4: 'Jeudi',
+    5: 'Vendredi',
+    6: 'Samedi',
+    7: 'Dimanche',
+  };
   const [nomSite, setNomSite] = useState('');
   const [adresseSite, setAdresseSite] = useState('');
   const [nomEntreprise, setNomEntreprise] = useState('');
@@ -66,13 +86,17 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
     setLoading(true);
     setLoadError('');
     try {
-      const [ent, sitesData, modulesList, pointeusesData, paieCfg] = await Promise.all([
-        entreprisesApi.get(entrepriseId),
-        pointeusesApi.sitesForEntreprise(entrepriseId),
-        modulesApi.forEntreprise(entrepriseId),
-        pointeusesApi.list({ entreprise_id: entrepriseId }).catch(() => []),
-        entreprisesApi.getPaieSettings(entrepriseId).catch(() => null),
-      ]);
+      const [ent, sitesData, modulesList, pointeusesData, paieCfg, retardCfg, plansData] =
+        await Promise.all([
+          entreprisesApi.get(entrepriseId),
+          pointeusesApi.sitesForEntreprise(entrepriseId),
+          modulesApi.forEntreprise(entrepriseId),
+          pointeusesApi.list({ entreprise_id: entrepriseId }).catch(() => []),
+          entreprisesApi.getPaieSettings(entrepriseId).catch(() => null),
+          entreprisesApi.getRetardSettings(entrepriseId).catch(() => null),
+          rapportsPlanifiesApi.list(entrepriseId).catch(() => []),
+        ]);
+      setPlansRapport(Array.isArray(plansData) ? plansData : []);
       const allPts = Array.isArray(pointeusesData) ? pointeusesData : [];
       const filteredPts = allPts.filter(
         (p) => p.entreprise_id == null || String(p.entreprise_id) === String(entrepriseId)
@@ -103,6 +127,12 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
       setRhJourDebutPaie(String(rhCfg.jour_debut_paie));
       setRhSeuilHeuresSup(String(rhCfg.seuil_heures_sup));
       setRhTauxHeuresSup(String(rhCfg.taux_heures_sup));
+      if (retardCfg) {
+        setRetardActif(retardCfg.actif !== 0);
+        setRetardTolerance(String(retardCfg.tolerance_min ?? 15));
+        setRetardSeuilLeger(String(retardCfg.seuil_leger_min ?? 30));
+        setRetardSeuilMoyen(String(retardCfg.seuil_moyen_min ?? 120));
+      }
     } catch {
       setLoadError('Impossible de charger les données');
     } finally {
@@ -377,6 +407,124 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
         tone: 'warning',
         title: 'Synchro serveur RH échouée',
         message: `Sauvegardé localement (${reason})`,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveRetardConfig = async (e) => {
+    e.preventDefault();
+    const tolerance = Math.min(480, Math.max(0, Math.round(Number(retardTolerance || 15))));
+    const seuilLeger = Math.min(1440, Math.max(1, Math.round(Number(retardSeuilLeger || 30))));
+    const seuilMoyen = Math.min(
+      1440,
+      Math.max(seuilLeger, Math.round(Number(retardSeuilMoyen || 120))),
+    );
+    setSaving(true);
+    try {
+      await entreprisesApi.updateRetardSettings(entrepriseId, {
+        tolerance_min: tolerance,
+        seuil_leger_min: seuilLeger,
+        seuil_moyen_min: seuilMoyen,
+        actif: retardActif ? 1 : 0,
+      });
+      await chargerDonnees();
+      setFeedback({ type: 'success', message: 'Règles de retard enregistrées sur le serveur.' });
+      notify({
+        nature: 'entreprise',
+        tone: 'success',
+        title: 'Règles de retard enregistrées',
+        message: `${entreprise?.nom || ''} • Tolérance ${tolerance} min • ${
+          retardActif ? 'Actives' : 'Désactivées'
+        }`,
+      });
+    } catch (err) {
+      const reason = err?.response?.data?.error || err?.message || 'Erreur réseau';
+      setFeedback({ type: 'error', message: `Règles de retard non enregistrées (${reason}).` });
+      notify({
+        nature: 'entreprise',
+        tone: 'error',
+        title: 'Échec règles de retard',
+        message: reason,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCreatePlan = async (e) => {
+    e.preventDefault();
+    const destinataires = planDestinataires
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (destinataires.length === 0) {
+      setFeedback({ type: 'error', message: 'Au moins un email destinataire est requis.' });
+      return;
+    }
+    setSaving(true);
+    try {
+      await rapportsPlanifiesApi.create(entrepriseId, {
+        type: planType,
+        heure: planHeure || '08:00',
+        ...(planType === 'mensuel'
+          ? { jour_du_mois: Number(planJourMois) }
+          : { jour_semaine: Number(planJourSemaine) }),
+        destinataires,
+      });
+      setPlanDestinataires('');
+      await chargerDonnees();
+      setFeedback({ type: 'success', message: 'Rapport planifié créé.' });
+      notify({
+        nature: 'entreprise',
+        tone: 'success',
+        title: 'Rapport planifié',
+        message: `${entreprise?.nom || ''} • ${
+          planType === 'mensuel' ? 'Mensuel' : 'Hebdomadaire'
+        } à ${planHeure}`,
+      });
+    } catch (err) {
+      const reason = err?.response?.data?.error || err?.message || 'Erreur réseau';
+      setFeedback({ type: 'error', message: `Plan non créé (${reason}).` });
+      notify({
+        nature: 'entreprise',
+        tone: 'error',
+        title: 'Échec rapport planifié',
+        message: reason,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleTogglePlan = async (plan) => {
+    setSaving(true);
+    try {
+      await rapportsPlanifiesApi.update(plan.id, {
+        actif: Number(plan.actif) === 1 ? 0 : 1,
+      });
+      await chargerDonnees();
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        message: err?.response?.data?.error || 'Modification impossible.',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRemovePlan = async (plan) => {
+    setSaving(true);
+    try {
+      await rapportsPlanifiesApi.remove(plan.id);
+      await chargerDonnees();
+      setFeedback({ type: 'success', message: 'Rapport planifié désactivé.' });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        message: err?.response?.data?.error || 'Suppression impossible.',
       });
     } finally {
       setSaving(false);
@@ -811,6 +959,244 @@ export default function EntrepriseDetailScreen({ route, navigation }) {
           {saving ? <span className="spinner-sm" /> : 'Enregistrer les paramètres RH'}
         </button>
       </form>
+
+      <h3 style={{ fontSize: 18, fontWeight: 700, color: colors.text, marginTop: 24, marginBottom: 10 }}>
+        Règles de retard
+      </h3>
+      <form
+        onSubmit={handleSaveRetardConfig}
+        style={{
+          backgroundColor: colors.card,
+          border: `1px solid ${colors.border}`,
+          padding: 15,
+          borderRadius: 10,
+          marginBottom: 14,
+        }}
+      >
+        <p style={{ fontSize: 13, color: colors.textMuted, marginTop: 0 }}>
+          Complètent la tolérance définie par horaire. La gravité du retard
+          (léger / moyen / grave) est calculée au recalcul des présences et
+          affichée dans les rapports. Au-delà du seuil « moyen » : grave.
+        </p>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ flex: 1, minWidth: 140 }}>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+              Tolérance par défaut (min)
+            </label>
+            <input
+              className="input"
+              type="number"
+              min="0"
+              max="480"
+              value={retardTolerance}
+              onChange={(e) => setRetardTolerance(e.target.value)}
+            />
+          </div>
+          <div style={{ flex: 1, minWidth: 140 }}>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+              Retard « léger » jusqu&apos;à (min)
+            </label>
+            <input
+              className="input"
+              type="number"
+              min="1"
+              max="1440"
+              value={retardSeuilLeger}
+              onChange={(e) => setRetardSeuilLeger(e.target.value)}
+            />
+          </div>
+          <div style={{ flex: 1, minWidth: 140 }}>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+              Retard « moyen » jusqu&apos;à (min)
+            </label>
+            <input
+              className="input"
+              type="number"
+              min="1"
+              max="1440"
+              value={retardSeuilMoyen}
+              onChange={(e) => setRetardSeuilMoyen(e.target.value)}
+            />
+          </div>
+        </div>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10, fontSize: 13, color: colors.text }}>
+          <input
+            type="checkbox"
+            checked={retardActif}
+            onChange={(e) => setRetardActif(e.target.checked)}
+          />
+          Appliquer les règles de retard pour cette entreprise
+        </label>
+        <button
+          type="submit"
+          className="btn"
+          disabled={saving}
+          style={{ backgroundColor: colors.primary, marginTop: 8 }}
+        >
+          {saving ? <span className="spinner-sm" /> : 'Enregistrer les règles de retard'}
+        </button>
+      </form>
+
+      <h3 style={{ fontSize: 18, fontWeight: 700, color: colors.text, marginTop: 24, marginBottom: 10 }}>
+        Rapports planifiés
+      </h3>
+      <div
+        style={{
+          backgroundColor: colors.card,
+          border: `1px solid ${colors.border}`,
+          padding: 15,
+          borderRadius: 10,
+          marginBottom: 14,
+        }}
+      >
+        <p style={{ fontSize: 13, color: colors.textMuted, marginTop: 0 }}>
+          Un email récapitulatif (présences, retards avec gravité, temps travaillé,
+          pointages) est envoyé automatiquement aux destinataires — chaque semaine
+          ou chaque mois, à l&apos;heure locale de l&apos;entreprise. Nécessite la
+          configuration email du serveur (EMAIL_USER / EMAIL_PASS).
+        </p>
+        {plansRapport.length === 0 ? (
+          <p style={{ fontSize: 13, color: colors.textMuted }}>
+            Aucun rapport planifié pour le moment.
+          </p>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
+            {plansRapport.map((p) => (
+              <div
+                key={p.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  flexWrap: 'wrap',
+                  border: `1px solid ${colors.border}`,
+                  borderRadius: 8,
+                  padding: '8px 12px',
+                }}
+              >
+                <div style={{ flex: '1 1 240px' }}>
+                  <strong style={{ fontSize: 13 }}>
+                    {p.type === 'mensuel'
+                      ? `Mensuel — jour ${p.jour_du_mois} du mois`
+                      : `Hebdomadaire — ${JOURS_SEMAINE_LABELS[Number(p.jour_semaine)] || '?'}`}{' '}
+                    à {p.heure}
+                  </strong>
+                  <div style={{ fontSize: 12, color: colors.textMuted }}>
+                    {(Array.isArray(p.destinataires) ? p.destinataires : []).join(', ')}
+                  </div>
+                </div>
+                <span
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 700,
+                    color: Number(p.actif) === 1 ? colors.success : colors.textMuted,
+                  }}
+                >
+                  {Number(p.actif) === 1 ? 'Actif' : 'Désactivé'}
+                </span>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={saving}
+                  onClick={() => handleTogglePlan(p)}
+                  style={{ padding: '4px 10px', fontSize: 12 }}
+                >
+                  {Number(p.actif) === 1 ? 'Désactiver' : 'Activer'}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={saving}
+                  onClick={() => handleRemovePlan(p)}
+                  style={{ padding: '4px 10px', fontSize: 12 }}
+                >
+                  Supprimer
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        <form
+          onSubmit={handleCreatePlan}
+          style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}
+        >
+          <div>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+              Fréquence
+            </label>
+            <select className="input" value={planType} onChange={(e) => setPlanType(e.target.value)}>
+              <option value="hebdomadaire">Hebdomadaire</option>
+              <option value="mensuel">Mensuel</option>
+            </select>
+          </div>
+          {planType === 'mensuel' ? (
+            <div>
+              <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+                Jour du mois
+              </label>
+              <select
+                className="input"
+                value={planJourMois}
+                onChange={(e) => setPlanJourMois(e.target.value)}
+              >
+                {Array.from({ length: 28 }, (_, i) => (
+                  <option key={i + 1} value={String(i + 1)}>
+                    {i + 1}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div>
+              <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+                Jour
+              </label>
+              <select
+                className="input"
+                value={planJourSemaine}
+                onChange={(e) => setPlanJourSemaine(e.target.value)}
+              >
+                {Object.entries(JOURS_SEMAINE_LABELS).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+              Heure
+            </label>
+            <input
+              className="input"
+              type="time"
+              value={planHeure}
+              onChange={(e) => setPlanHeure(e.target.value)}
+            />
+          </div>
+          <div style={{ flex: 1, minWidth: 220 }}>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: colors.textMuted, marginBottom: 4 }}>
+              Destinataires (emails séparés par des virgules)
+            </label>
+            <input
+              className="input"
+              type="text"
+              value={planDestinataires}
+              onChange={(e) => setPlanDestinataires(e.target.value)}
+              placeholder="rh@exemple.bf, direction@exemple.bf"
+            />
+          </div>
+          <button
+            type="submit"
+            className="btn"
+            disabled={saving}
+            style={{ backgroundColor: colors.primary }}
+          >
+            {saving ? <span className="spinner-sm" /> : 'Planifier'}
+          </button>
+        </form>
+      </div>
 
       {isSuperAdmin && (
         <>

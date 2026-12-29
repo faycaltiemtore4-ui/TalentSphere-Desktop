@@ -14,6 +14,7 @@ import {
   FileBarChart2,
   Blocks,
   ShieldCheck,
+  ShieldOff,
   Bell,
   SlidersHorizontal,
   UserCircle2,
@@ -50,6 +51,7 @@ import RfidModuleScreen from '../features/modules/screens/RfidModuleScreen';
 import RapportsScreen from '../features/rapports/screens/RapportsScreen';
 import EquipementsScreen from '../features/admin/screens/EquipementsScreen';
 import UtilisateursScreen from '../features/utilisateurs/screens/UtilisateursScreen';
+import DemandesSuppressionScreen from '../features/admin/screens/DemandesSuppressionScreen';
 import ModulesScreen from '../features/modules/screens/ModulesScreen';
 import NotificationsScreen from '../features/notifications/screens/NotificationsScreen';
 import MoreScreen from '../features/auth/screens/MoreScreen';
@@ -69,6 +71,7 @@ const ICON_MAP = {
   FileBarChart2,
   Blocks,
   ShieldCheck,
+  ShieldOff,
   Bell,
   SlidersHorizontal,
   UserCircle2,
@@ -199,6 +202,7 @@ export default function AppNavigator() {
         tabs: [
           { key: 'equipements', label: t('nav.tabs.equipements'), Icon: Blocks, rule: ACCESS.equipements },
           { key: 'utilisateurs', label: t('nav.tabs.utilisateurs'), Icon: ShieldCheck, rule: ACCESS.menuUtilisateurs },
+          { key: 'rgpd', label: t('nav.tabs.rgpd'), Icon: ShieldOff, rule: ACCESS.menuUtilisateurs },
           { key: 'modules', label: t('nav.tabs.modules'), Icon: SlidersHorizontal, rule: ACCESS.menuModules },
           { key: 'alertes', label: t('nav.tabs.alertes'), Icon: Bell, rule: null },
         ],
@@ -464,6 +468,7 @@ export default function AppNavigator() {
         return <EquipementsScreen onNavigateSpace={navigateSpace} />;
       }
       if (currentTabKey === 'utilisateurs') return <UtilisateursScreen />;
+      if (currentTabKey === 'rgpd') return <DemandesSuppressionScreen />;
       if (currentTabKey === 'modules') return <ModulesScreen />;
       if (currentTabKey === 'alertes') return <NotificationsScreen />;
     }

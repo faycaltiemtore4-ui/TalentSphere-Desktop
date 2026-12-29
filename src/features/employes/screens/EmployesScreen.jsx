@@ -21,8 +21,10 @@ import {
   Printer,
   FileSpreadsheet,
   FileText,
+  MapPin,
 } from 'lucide-react';
 import { employesApi } from '../api';
+import SitesAutorisesModal from '../components/SitesAutorisesModal';
 import { pointeusesApi } from '../../pointeuses/api';
 import { utilisateursApi } from '../../utilisateurs/api';
 import { useEntreprisesWithModules } from '../../entreprises/hooks';
@@ -117,6 +119,7 @@ export default function EmployesScreen({ sectionMode = 'all', onNavigateAdmin })
   const [subTab, setSubTab] = useState(allowedSubTabs[0]?.[0] || 'employes');
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
+  const [sitesModalEmp, setSitesModalEmp] = useState(null);
   const [editingEmp, setEditingEmp] = useState(null);
   const [editingHoraire, setEditingHoraire] = useState(null);
   const [enrolEmp, setEnrolEmp] = useState(null);
@@ -2125,6 +2128,27 @@ export default function EmployesScreen({ sectionMode = 'all', onNavigateAdmin })
                                 <span>Modifier</span>
                               </button>
                             )}
+                            <button
+                              type="button"
+                              onClick={() => setSitesModalEmp(emp)}
+                              style={{
+                                padding: '6px 10px',
+                                borderRadius: 8,
+                                border: `1px solid ${colors.border}`,
+                                backgroundColor: colors.surfaceMuted,
+                                color: colors.text,
+                                fontSize: 12,
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: 4,
+                              }}
+                            >
+                              <MapPin size={13} />
+                              <span>Sites</span>
+                            </button>
                           </>
                         )}
                       </div>
@@ -4935,6 +4959,11 @@ export default function EmployesScreen({ sectionMode = 'all', onNavigateAdmin })
           </div>
         );
       })()}
+
+      <SitesAutorisesModal
+        employe={sitesModalEmp}
+        onClose={() => setSitesModalEmp(null)}
+      />
     </div>
   );
 }

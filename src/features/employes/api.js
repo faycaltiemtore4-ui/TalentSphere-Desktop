@@ -217,4 +217,17 @@ export const employesApi = {
     const { data } = await client.delete(`/api/jours-feries/${id}`);
     return data;
   },
+  // Multi-sites : autorisations de sites secondaires (routes/employeSites.js)
+  getSitesAutorises: async (id) => {
+    const { data } = await client.get(`/api/employes/${id}/sites`);
+    return data; // { site_principal, autorisations: [] }
+  },
+  acorderSite: async (id, payload) => {
+    const { data } = await client.post(`/api/employes/${id}/sites`, payload);
+    return data;
+  },
+  revoquerSite: async (id, siteId) => {
+    const { data } = await client.delete(`/api/employes/${id}/sites/${siteId}`);
+    return data;
+  },
 };
